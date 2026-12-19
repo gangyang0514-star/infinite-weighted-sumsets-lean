@@ -1,25 +1,44 @@
 # Infinite weighted sumsets in finite colourings and dense sets
 
-Lean 4 formalisation of selected results from the manuscript. The numbering follows the Bulletin of the London Mathematical Society draft. The finite-colouring theorem and the density-one-third counterexample have complete proofs. The positive-density results in their full generality still require an ergodic-theoretic input.
+Lean 4 companion to the Bulletin of the London Mathematical Society manuscript. Theorem 1.1 and the counterexample at density $1/3$ have unconditional proofs. The two positive-density theorems and Proposition 2.1 in full generality remain conditional on two results about nilsystems.
 
-## Results and AXLE checks
+[AXLE check of Density.lean](https://axle.axiommath.ai/check#r=4d027a79-cdbc-4dfd-a810-565e9b221c51) · [AXLE check of Colour.lean](https://axle.axiommath.ai/check#r=e4f8e646-976f-4cb8-9f13-bd515ab11055)
 
-| Result | Lean declaration | Scope | AXLE |
-| --- | --- | --- | --- |
-| Theorem 1.1 | [`BLMS.theorem_1_1`](Colour.lean#L3127) | Complete | [Verify proof](https://axle.axiommath.ai/verify_proof#r=426fb5b1-e28b-47ef-9113-618ea6e67ba9) |
-| Theorem 1.3, counterexample at 1/3 | [`BLMS.Endpoint.sharp_example`](Density.lean#L4381) | Complete | [Verify proof](https://axle.axiommath.ai/verify_proof#r=6a3a9bec-0b61-41b4-9687-4b501044fbbd) |
-| Full Banach logarithmic density | [`BLMS.full_density`](Density.lean#L5110) | Complete special case | [Verify proof](https://axle.axiommath.ai/verify_proof#r=1d72cc8d-a434-4ffa-aae8-d79c262c2f71) |
-| Finite sum-free bound | [`BLMS.egm_unconditional`](Density.lean#L3653) | Complete auxiliary theorem | [Verify proof](https://axle.axiommath.ai/verify_proof#r=48a2fa4f-9b6c-4d75-899d-8022da7efe6e) |
-| Theorem 1.2 | [`BLMS.theorem_1_2_of_joining`](Density.lean#L6928) | Assumes `JoiningHyp` | [Check statement and proof](https://axle.axiommath.ai/verify_proof#r=5e13e502-6be1-41c7-b00a-285740c6cd1c) |
-| Theorem 1.3, positive direction | [`BLMS.theorem_1_3_of_joining`](Density.lean#L6960) | Assumes `JoiningHyp` | [Check statement and proof](https://axle.axiommath.ai/verify_proof#r=5e13e502-6be1-41c7-b00a-285740c6cd1c) |
-| Theorem 1.3, uniform square case | [`BLMS.theorem_1_3_uniform_of_joining`](Density.lean#L6973) | Assumes `JoiningHyp` | [Check statement and proof](https://axle.axiommath.ai/verify_proof#r=5e13e502-6be1-41c7-b00a-285740c6cd1c) |
-| Theorem 1.2, both thresholds | [`theorem_1_2_unique_shifts`](Density.lean#L9936) | Under [`UniqueOrbits`](Density.lean#L9885) | [Check](https://axle.axiommath.ai/check#r=c58d0efe-a4f5-439e-80e8-73e414c78b85) |
-| Theorem 1.3, positive direction | [`theorem_1_3_unique_shifts`](Density.lean#L9943) | Under [`UniqueOrbits`](Density.lean#L9885) | [Check](https://axle.axiommath.ai/check#r=c58d0efe-a4f5-439e-80e8-73e414c78b85) |
-| Theorem 1.3, uniform square case | [`theorem_1_3_uniform_unique_shifts`](Density.lean#L9949) | Under [`UniqueOrbits`](Density.lean#L9885) | [Check](https://axle.axiommath.ai/check#r=c58d0efe-a4f5-439e-80e8-73e414c78b85) |
-| Dependence of the infinite set on the bound | [`fixed_set_obstruction`](Density.lean#L12764) | Complete | [Verify proof](https://axle.axiommath.ai/verify_proof#r=4d4c9aa9-b22e-4fcd-8256-a6a97474252f) |
-| Existence of Banach logarithmic density for every set | [`hasDensity_banachLogDensity`](Density.lean#L8681) | Complete | [Verify proof](https://axle.axiommath.ai/verify_proof#r=0dc0019f-16ab-4f6b-abcd-063743487664) |
+[Joint AXLE compilation](https://axle.axiommath.ai/check#r=d2da3daf-6728-4e8b-b78f-c65dea2ad7e4) checks both files in the same Lean environment. The [expanded statement check](https://axle.axiommath.ai/check#r=f389af9e-2f5b-4fa2-bae6-6c812c560b0f) applies the proved implication directly to the formulas for the multipliers, shifts and coprime pairs.
 
-The positive integers are represented by natural numbers with a positivity condition. The logarithmic windows use integer endpoints, all positive starting points, and integer ratios tending to infinity.
+## Results
+
+| Manuscript | Lean proof | Scope |
+| --- | --- | --- |
+| Theorem 1.1 | [`theorem_1_1`](Colour.lean#L3127) · [AXLE](https://axle.axiommath.ai/verify_proof#r=426fb5b1-e28b-47ef-9113-618ea6e67ba9) | Unconditional |
+| Theorem 1.2 and positive direction of Theorem 1.3 | [`density_results_of_nilrotations`](Density.lean#L17267) | Both nilsystem inputs |
+| Theorem 1.3, uniform square bound | [`square_of_nilrotations`](Density.lean#L17279) | Both nilsystem inputs |
+| Theorem 1.3, sharpness at $1/3$ | [`sharp_example`](Density.lean#L4381) · [AXLE](https://axle.axiommath.ai/verify_proof#r=6a3a9bec-0b61-41b4-9687-4b501044fbbd) | Unconditional |
+| Proposition 2.1, finite colours | [`prop_2_1_colour_of_structure`](Density.lean#L16516) | Characteristic factor |
+| Proposition 2.1, binary colours and shifts | [`prop_2_1_density_of_structure`](Density.lean#L16524) | Characteristic factor |
+| Dependence of the infinite set on the bound | [`fixed_set_obstruction`](Density.lean#L12764) | Unconditional |
+| Existence of Banach logarithmic density | [`hasDensity_banachLogDensity`](Density.lean#L8681) | Unconditional |
+| Comparison of logarithmic densities | [`upper_log_le`](Density.lean#L17418), [`strict_log_example`](Density.lean#L17474) | Unconditional |
+| Density one | [`full_density`](Density.lean#L5110) | Unconditional special case |
+| Finite sum-free estimate | [`egm_unconditional`](Density.lean#L3653) | Unconditional |
+
+## What remains to be proved
+
+Both inputs below are propositions defined in the source. Neither is asserted as an axiom. The names in the theorem types are essential when interpreting a successful compiler check.
+
+1. [`HostKraInverse`](Density.lean#L17204) asks that each bounded observable of nonzero seminorm of order $k+2$ have nonzero integral over the inverse image of a Borel set in a nilsystem factor. The factor may depend on the observable.
+2. [`NilOrbitTheorem`](Density.lean#L17217) asks for convergence of continuous averages on the specified products of nilrotations over translated squares, uniformly in the two starting positions.
+
+The mathematical references are B. Host and B. Kra, *Nonconventional ergodic averages and nilmanifolds*, Annals of Mathematics 161 (2005), 397–488, especially the structure theorem in §10 and the orbit theorem in Appendix B. The statements used here are consequences of those results tailored to the present application. The dependencies are visible in [`factor_of_nilrotations`](Density.lean#L17252) and [`density_results_of_nilrotations`](Density.lean#L17267).
+
+## Proof from the two inputs
+
+1. [`nil_distal`](Density.lean#L17070) ([AXLE](https://axle.axiommath.ai/verify_proof#r=7eeef3ad-2a65-4b41-8225-2d1883573f1e)) proves distality using the lower central series. [`surjective_of_distal`](Density.lean#L16569) treats the enveloping semigroup. [`unique_of_uniform`](Density.lean#L17166) deduces unique ergodicity on the orbit closure from the uniform averages.
+2. [`countable_tests`](Density.lean#L16854) uses separability of $L^2$ to select countably many tests. [`product_limit`](Density.lean#L16825) passes from the finite products to their countable product. [`factor_of_detection`](Density.lean#L16947) uses the zero integral of the centred indicator over each inverse image to obtain [`Characteristic`](Density.lean#L14854).
+3. [`graph_generic`](Density.lean#L14403) lifts the distinguished orbit to the graph of a measurable factor. [`clock_generic`](Density.lean#L14539) treats the multiples. [`clock_factor`](Density.lean#L14993) proves that all clock sets are measurable on the factor modulo null sets. [`seminorm_null_transfer`](Density.lean#L13264) transfers the null seminorm to the cyclic component.
+4. [`factor_orbit`](Density.lean#L14079) provides the simultaneous law on the factor. [`kernelJoin_cylinder`](Density.lean#L13453), [`fiber_iterate_ae`](Density.lean#L13609) and [`kernel_marginal`](Density.lean#L13658) give the joint distribution by conditional independence and establish its covariance and marginals.
+5. [`anchor_push`](Density.lean#L13749) and [`conditional_comparison`](Density.lean#L14879) express the observed average using this joint law. [`models_at_speed`](Density.lean#L15062) and [`models_of_factor`](Density.lean#L16457) yield the comparison and recurrence for all required speeds. The intermediate statement [`FactorTheorem`](Density.lean#L16503) suffices for both [`models_of_structure`](Density.lean#L16507) and [`joining_of_structure`](Density.lean#L16513).
+6. [`proposition_2_1_colour`](Density.lean#L16438) handles arbitrary real row weights and attains the expected sum. [`proposition_2_1_density`](Density.lean#L15604) handles the nonnegative normalized weights and gives at least $\rho Q/4$ residue classes with weight at least $\rho/2$. The probability law is chosen before the row bound and weights.
 
 ## What the proofs establish
 
@@ -31,11 +50,9 @@ For density one, every prescribed nonnegative shift and every fixed bound $L$ ad
 
 The same fixed-set obstruction holds even if the winning colour depends on the multiplier. See [`variable_colour`](Density.lean#L12735).
 
-## Scope of the density argument
+The positive integers are represented by natural numbers with a positivity condition. The logarithmic windows use integer endpoints, all positive starting points, and integer ratios tending to infinity.
 
-The general positive-density assertions of Theorems 1.2 and 1.3 remain conditional. The proofs with the suffix `_of_joining` use [`JoiningHyp`](Density.lean#L6732). The full distribution statement for arbitrary finite colourings and arbitrary weights in Proposition 2.1 is also open in this project. Theorem 1.1 has an independent proof.
-
-The new proof [`density_results_of_unique`](Density.lean#L9956) gives both density conclusions, with the shift statements, whenever each of the indicated two-parameter orbit closures of the original symbolic sequence has a unique invariant probability. The hypotheses are displayed in [`UniqueOrbits`](Density.lean#L9885). The proof constructs the joining, establishes the comparison and gives the recurrence bound in this setting. It does not require `JoiningHyp`. Applying this argument directly to an arbitrary set would require a uniqueness assertion that fails for general symbolic systems.
+The separate proof [`density_results_of_unique`](Density.lean#L9956) gives both density conclusions, with the shift statements, whenever each of the indicated two-parameter orbit closures of the original symbolic sequence has a unique invariant probability. The hypotheses are displayed in [`UniqueOrbits`](Density.lean#L9885). The proof constructs the joining, establishes the comparison and gives the recurrence bound in this setting. It does not require `JoiningHyp`. Applying this argument directly to an arbitrary set would require a uniqueness assertion that fails for general symbolic systems.
 
 ## Proof of the dynamical estimates
 
@@ -51,12 +68,6 @@ The new proof [`density_results_of_unique`](Density.lean#L9956) gives both densi
 | Generic scalar weights of zero seminorm | [`anchor_null_Ioc`](Density.lean#L11509) | [Verify proof](https://axle.axiommath.ai/verify_proof#r=5699a05d-770d-44d4-8aeb-32b28b0475ab) |
 | Continuous approximation with controlled marginals | [`BLMS.Approx`](Density.lean#L11581) | [Verify proof](https://axle.axiommath.ai/verify_proof#r=0e2a982d-cd45-4699-9bb9-c54e327d6486) |
 | Estimate at the distinguished point and product comparison | [`anchor_of_zero`](Density.lean#L12226), [`product_of_generic_factor`](Density.lean#L12559) | [Check](https://axle.axiommath.ai/check#r=255e4095-f210-41e1-8396-4e7b59f02b70) |
-
-## Remaining proof obligation
-
-The construction [`basic_joining`](Density.lean#L7385) supplies the required one-coordinate distributions. These and invariance alone do not justify the return comparisons. For the general proof, [`joining_of_models`](Density.lean#L8524) reduces the problem to constructing a joining for which [`HasModels`](Density.lean#L8517) holds simultaneously for all relevant scales. The finite tests involve at most $L^2$ distinct off-diagonal powers. A [`ProductModel`](Density.lean#L8439) describes the comparison with a positive product correlation. Its recurrence bound is proved in Lean.
-
-The manuscript uses a continuous model of the Host–Kra factor and relatively independent conditional measures over a joining of its powers. The missing step is to construct that model and the compatible joint law for every required ergodic component. One must establish the orbit and disintegration identities and the zero-seminorm properties, including those on the system restricted to a clock cell. The estimates in this repository use these properties explicitly as premises. In particular, the seminorm bounds do not construct the factor.
 
 ## Reproducing the checks
 
@@ -75,24 +86,40 @@ lake env lean --stdin <<'LEAN'
 import Colour
 import Density
 #print axioms BLMS.theorem_1_1
+#print BLMS.FactorTheorem
+#print BLMS.Joining.FactorInput
+#print BLMS.Joining.Characteristic
+#print axioms BLMS.Joining.clock_factor
+#print axioms BLMS.Joining.models_of_factor
+#print axioms BLMS.joining_of_structure
+#print axioms BLMS.prop_2_1_colour_of_structure
+#print axioms BLMS.prop_2_1_density_of_structure
+#print axioms BLMS.theorem_1_2_from_structure
+#print axioms BLMS.theorem_1_3_from_structure
+#print axioms BLMS.theorem_1_3_uniform_from_structure
 #print axioms BLMS.Endpoint.sharp_example
-#print axioms BLMS.full_density
-#print axioms BLMS.theorem_1_2_of_joining
-#print axioms BLMS.theorem_1_3_of_joining
-#print axioms BLMS.theorem_1_3_uniform_of_joining
-#print axioms BLMS.density_results_of_unique
-#print axioms BLMS.Approx.product_of_generic_factor
 #print axioms BLMS.fixed_set_obstruction
-#print BLMS.UniqueOrbits
-#check BLMS.Joining.joining_of_models
-#check BLMS.JoiningHyp
-#print BLMS.JoiningHyp
+#print axioms BLMS.full_density
+#print axioms BLMS.structure_of_detection
+#print axioms BLMS.FactorOrbit.product_limit
+#print axioms BLMS.Joining.factor_of_detection
+#print BLMS.HostKraInverse
+#print BLMS.NilOrbitTheorem
+#print BLMS.Nilrotation
+#print axioms BLMS.FactorOrbit.nil_distal
+#print axioms BLMS.ContinuousComparison.unique_of_uniform
+#print axioms BLMS.factor_of_nilrotations
+#print axioms BLMS.density_results_of_nilrotations
+#print axioms BLMS.square_of_nilrotations
+#check BLMS.density_results_of_nilrotations
+#check BLMS.square_of_nilrotations
+
+#print axioms BLMS.upper_log_le
+#print axioms BLMS.strict_log_example
 LEAN
 ```
 
-The AXLE checks for [Colour.lean](https://axle.axiommath.ai/check#r=e4f8e646-976f-4cb8-9f13-bd515ab11055) and [Density.lean](https://axle.axiommath.ai/check#r=255e4095-f210-41e1-8396-4e7b59f02b70) append axiom queries to the source. The [earlier density check](https://axle.axiommath.ai/check#r=1335a572-2334-4c5f-a9d1-be6cefb8a22f) covers the conditional declarations above. The outputs list only `propext`, `Classical.choice` and `Quot.sound` for the main declarations. A hypothesis in a theorem's type does not appear in that list. The source files contain no proof placeholders or project-specific axioms.
-
-AXLE `check` compiles source and reports diagnostics. `verify_proof` also compares the Lean statement to a supplied target. The separate statement comparison for `anchor_of_zero` timed out. That declaration passed the full-file compilation and axiom check. The verification links for individual results use the relevant source sections with their dependencies. In AXLE's verification form the target statement has an empty proof slot. The candidate pane contains the proof.
+The AXLE compilation records append inspection commands to the source. The main results use only `propext`, `Classical.choice` and `Quot.sound` as axioms. The extra mathematical assumptions appear in the theorem types. Neither source file contains proof placeholders or project-specific axioms. The separate AXLE `verify_proof` comparison for the new density theorems did not pass. With an extracted statement it reported a definition mismatch for the seminorm or the inverse theorem. With the full context the request timed out. The expanded statement check above uses Lean type checking in the same module and retains both explicit hypotheses.
 
 ## Reading the density proof
 
