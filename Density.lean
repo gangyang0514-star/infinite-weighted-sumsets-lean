@@ -6983,3 +6983,5797 @@ theorem theorem_1_3_uniform_of_joining (hj : JoiningHyp) {δ : ℝ} (hδ : 1/3 <
 
 end
 end BLMS
+
+
+/-!
+# A joining of the symbolic powers
+
+For a positive modulus q take the restriction to clock(q), put a copy
+of each point in every coordinate, and sum the images under the first
+q simultaneous iterates. For v dividing q the v-th marginal is already
+the required conditional probability. Taking q through the factorials
+gives a weak limit invariant under the simultaneous shift.
+-/
+
+namespace BLMS
+open Filter MeasureTheory Finset Topology Endpoint
+open scoped Classical ENNReal
+noncomputable section
+
+namespace Joining
+
+local instance : BorelSpace Space := Pi.borelSpace (X := fun _ : ℕ => Symbolic)
+
+lemma orbit_clock (A : Set ℕ) {v : ℕ} (hv : 0 < v) (n : ℕ) :
+    symbolicOrbit A n ∈ clock v ↔ v ∣ n := by
+  have hv' : ((v-1:ℕ) : ℤ)+1 = v := by omega
+  simp [symbolicOrbit,clock,hv',Int.natCast_dvd_natCast]
+
+lemma orbit_iterate (A : Set ℕ) (n j : ℕ) :
+    symbolicShift^[j] (symbolicOrbit A n) = symbolicOrbit A (n+j) := by
+  induction j with
+  | zero => simp
+  | succ j ih => rw [Function.iterate_succ_apply',ih,symbolic_next,Nat.add_assoc]
+
+private lemma count_one (m : ℕ) {r : ℕ} (hr : 0 < r) :
+    ∑ j ∈ range r, (if r ∣ m+j then (1:ℝ≥0∞) else 0) = 1 := by
+  let f (j : ℕ) := (m+j)%r
+  have hf : Set.InjOn f ↑(range r) := by
+    intro a ha b hb h
+    exact (Nat.ModEq.add_left_cancel' m (show m+a ≡ m+b [MOD r] from h)).eq_of_lt_of_lt
+      (mem_range.mp ha) (mem_range.mp hb)
+  have hall : (range r).image f = range r := by
+    refine eq_of_subset_of_card_le ?_ (card_image_of_injOn hf).ge
+    intro x hx
+    obtain ⟨d,_,rfl⟩ := mem_image.mp hx
+    exact mem_range.mpr (Nat.mod_lt _ hr)
+  have hz : 0 ∈ (range r).image f := by rw [hall]; exact mem_range.mpr hr
+  obtain ⟨j,hj,hf0⟩ := mem_image.mp hz
+  rw [sum_eq_single_of_mem j hj]
+  · exact ite_eq_left (Nat.dvd_of_mod_eq_zero hf0)
+  · intro i hi hn
+    apply ite_eq_right
+    exact fun h => hn (hf hi hj ((Nat.mod_eq_zero_of_dvd h).trans hf0.symm))
+
+private lemma count_many (m k : ℕ) {r : ℕ} (hr : 0 < r) :
+    ∑ j ∈ range (k*r), (if r ∣ m+j then (1:ℝ≥0∞) else 0) = k := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [Nat.succ_mul, sum_range_add, ih]
+    simp only [← add_assoc, count_one (m+k*r) hr, Nat.cast_add, Nat.cast_one]
+
+private lemma count_clock (m : ℕ) {q v : ℕ} (hq : 0 < q) (hv : 0 < v) (hd : v ∣ q) :
+    ∑ j ∈ range q, (if q ∣ m+v*j then (1:ℝ≥0∞) else 0) = v * (if v ∣ m then 1 else 0) := by
+  by_cases hm : v ∣ m
+  · obtain ⟨r,rfl⟩ := hd
+    obtain ⟨l,rfl⟩ := hm
+    have hr : 0 < r := Nat.pos_of_mul_pos_left hq
+    rw [ite_eq_left (dvd_mul_right v l), mul_one]
+    simp only [← Nat.mul_add, Nat.mul_dvd_mul_iff_left hv]
+    exact count_many l v hr
+  · rw [ite_eq_right hm, mul_zero]
+    refine sum_eq_zero fun j _ => ite_eq_right ?_
+    exact fun h => hm ((Nat.dvd_add_left (dvd_mul_right _ _)).mp (hd.trans h))
+
+
+private def cell (q j : ℕ) : Set Symbolic := symbolicShift^[j] ⁻¹' clock q
+
+private lemma cell_clopen (q j : ℕ) : IsClopen (cell q j) :=
+  (clock_clopen q).preimage (symbolicShift.continuous.iterate j)
+
+private lemma cell_count {A : Set ℕ} {q v : ℕ} (hq : 0 < q) (hv : 0 < v) (hd : v ∣ q)
+    {z : Symbolic} (hz : z ∈ closure (Set.range (symbolicOrbit A))) :
+    (∑ j ∈ range q, (cell q (v*j)).indicator (fun _ => (1:ℝ≥0∞)) z) =
+      v * (clock v).indicator (fun _ => (1:ℝ≥0∞)) z := by
+  let f (z : Symbolic) := ∑ j ∈ range q, (cell q (v*j)).indicator (fun _ => (1:ℝ≥0∞)) z
+  let g (z : Symbolic) := v * (clock v).indicator (fun _ => (1:ℝ≥0∞)) z
+  have hf : Continuous f := continuous_finsetSum _ fun _ _ =>
+    (cell_clopen _ _).continuous_indicator continuous_const
+  have hg : Continuous g :=
+    (ENNReal.continuous_const_mul (ENNReal.natCast_ne_top v)).comp ((clock_clopen v).continuous_indicator continuous_const)
+  have he : Set.EqOn f g (Set.range (symbolicOrbit A)) := by
+    rintro _ ⟨m,rfl⟩
+    simp only [f,g,Set.indicator_apply,cell,Set.mem_preimage,orbit_iterate,
+      orbit_clock A hq,orbit_clock A hv]
+    exact count_clock m hq hv hd
+  exact he.closure hf hg hz
+
+variable {A : Set ℕ} {μ : ProbabilityMeasure Symbolic}
+
+/-- The orbit visits the zero clock value once in each complete period. -/
+theorem clock_mass (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k)))
+    {q : ℕ} (hq : 0 < q) : (q:ℝ≥0∞) * (μ : Measure Symbolic) (clock q) = 1 := by
+  let m := (μ : Measure Symbolic)
+  have hpoint : (fun z => ∑ j ∈ range q, (cell q j).indicator (fun _ => (1:ℝ≥0∞)) z) =ᵐ[m]
+      (fun _ => (1:ℝ≥0∞)) := by
+    filter_upwards [hs] with z hz
+    have hc : z ∈ closure (Set.range (symbolicOrbit A)) := hz 0
+    have h1 : z ∈ clock 1 := by
+      refine closure_minimal ?_ (clock_clopen 1).isClosed hc
+      rintro _ ⟨n,rfl⟩
+      exact (orbit_clock A (by decide : 0 < 1) n).mpr (one_dvd n)
+    simpa only [one_mul,Nat.cast_one,Set.indicator_of_mem h1] using
+      cell_count hq (by decide : 0 < 1) (one_dvd q) hc
+  have hmi (j : ℕ) : MeasurableSet (cell q j) := (cell_clopen _ _).isClosed.measurableSet
+  have he := lintegral_congr_ae hpoint
+  rw [lintegral_finsetSum _ (fun j _ => measurable_const.indicator (hmi j))] at he
+  have hu (j : ℕ) : ∫⁻ z, (cell q j).indicator (fun _ => (1:ℝ≥0∞)) z ∂m = m (clock q) := by
+    rw [lintegral_indicator (hmi j),lintegral_const, Measure.restrict_apply_univ, one_mul]
+    exact (hp.iterate j).measure_preimage (clock_clopen q).isClosed.measurableSet.nullMeasurableSet
+  simpa only [hu,sum_const,card_range,nsmul_eq_mul,lintegral_const,measure_univ,mul_one]
+    using he
+
+
+private lemma cell_sum (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k)))
+    {q v : ℕ} (hq : 0 < q) (hv : 0 < v) (hd : v ∣ q) (s : Set Symbolic) :
+    ∑ j ∈ range q, (μ : Measure Symbolic).restrict (cell q (v*j)) s =
+      (v:ℝ≥0∞) * (μ : Measure Symbolic).restrict (clock v) s := by
+  let η := (μ : Measure Symbolic).restrict s
+  have hpoint : (fun z => ∑ j ∈ range q, (cell q (v*j)).indicator (1 : Symbolic → ℝ≥0∞) z)
+      =ᵐ[η] (fun z => (v:ℝ≥0∞) * (clock v).indicator (1 : Symbolic → ℝ≥0∞) z) := by
+    filter_upwards [ae_restrict_of_ae (s:=s) hs] with z hz
+    exact cell_count hq hv hd (show z ∈ closure (Set.range (symbolicOrbit A)) from hz 0)
+  have hc (j : ℕ) := (cell_clopen q (v*j)).isClosed.measurableSet
+  have hcl := (clock_clopen v).isClosed.measurableSet
+  have he := lintegral_congr_ae hpoint
+  have hone : Measurable (1 : Symbolic → ℝ≥0∞) := measurable_const
+  rw [lintegral_finsetSum _ (fun j _ => hone.indicator (hc j)),
+      lintegral_const_mul _ (hone.indicator hcl),lintegral_indicator_one hcl] at he
+  have hu (j : ℕ) : ∫⁻ z, (cell q (v*j)).indicator (1 : Symbolic → ℝ≥0∞) z ∂η =
+      (μ : Measure Symbolic).restrict (cell q (v*j)) s := by
+    rw [lintegral_indicator_one (hc j), Measure.restrict_apply' (hc j)]
+    unfold η
+    rw [Measure.restrict_apply (hc j), Set.inter_comm]
+  have hv' : η (clock v) = (μ : Measure Symbolic).restrict (clock v) s := by
+    unfold η
+    rw [Measure.restrict_apply hcl, Measure.restrict_apply' hcl, Set.inter_comm]
+  simpa only [hu,hv'] using he
+
+private lemma image_cell (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k)))
+    {q : ℕ} (hq : 0 < q) (v n : ℕ) (hn : n < q) :
+    ((μ : Measure Symbolic).restrict (clock q)).map (symbolicShift^[v*(n+1)]) =
+       (μ : Measure Symbolic).restrict (cell q (v*(q-1-n))) := by
+  have hm := (hp.iterate (v*(n+1))).restrict_preimage
+    (cell_clopen q (v*(q-1-n))).isClosed.measurableSet
+  have he : symbolicShift^[v*(n+1)] ⁻¹' cell q (v*(q-1-n)) =ᵐ[(μ : Measure Symbolic)] clock q := by
+    filter_upwards [hs] with z hz
+    have hcl : IsClosed {y : Symbolic |
+        symbolicShift^[v*q] y ∈ clock q ↔ y ∈ clock q} := by
+      let g : Symbolic → Bool := fun y => y.2 (0,q-1)
+      have hg : Continuous g := by fun_prop
+      have ht : IsClosed {y : Symbolic | g (symbolicShift^[v*q] y) = g y} :=
+        isClosed_eq (hg.comp (symbolicShift.continuous.iterate _)) hg
+      convert ht using 1
+      ext y
+      simp [g,clock]
+    have hh : symbolicShift^[v*q] z ∈ clock q ↔ z ∈ clock q := by
+      refine closure_minimal (s := Set.range (symbolicOrbit A)) ?_ hcl (hz 0)
+      rintro _ ⟨m,rfl⟩
+      simp only [Set.mem_ofPred_eq,orbit_iterate,orbit_clock A hq]
+      exact Nat.dvd_add_left (dvd_mul_left _ _)
+    change symbolicShift^[v*(q-1-n)] (symbolicShift^[v*(n+1)] z) ∈ clock q ↔ _
+    rw [← Function.iterate_add_apply, ← mul_add, show q-1-n+(n+1) = q by omega]
+    exact hh
+  rw [Measure.restrict_congr_set he] at hm
+  exact hm.map_eq
+
+
+/-- Simultaneous powers of the shift, with one common starting point. -/
+def trajectory (n : ℕ) (z : Symbolic) : Space := fun v => symbolicShift^[v*n] z
+
+lemma trajectory_continuous (n : ℕ) : Continuous (trajectory n) :=
+  continuous_pi fun _ => symbolicShift.continuous.iterate _
+
+lemma continuous_shift : Continuous shift :=
+  continuous_pi fun v => (symbolicShift.continuous.iterate v).comp (continuous_apply v)
+
+lemma trajectory_next (n : ℕ) (z : Symbolic) :
+    shift (trajectory n z) = trajectory (n+1) z := by
+  ext1 v
+  unfold trajectory shift
+  rw [Nat.mul_succ, add_comm, Function.iterate_add_apply]
+
+/-- The summands each have mass 1/q. -/
+def period (μ : ProbabilityMeasure Symbolic) (q : ℕ) : Measure Space :=
+  ∑ n ∈ range q, ((μ : Measure Symbolic).restrict (clock q)).map (trajectory (n+1))
+
+lemma period_prob (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k)))
+    {q : ℕ} (hq : 0 < q) : IsProbabilityMeasure (period μ q) := by
+  constructor
+  unfold period
+  rw [sum_apply]
+  simp only [Measure.map_apply (trajectory_continuous _).measurable MeasurableSet.univ,
+    Set.preimage_univ,Measure.restrict_apply_univ,sum_const,card_range,nsmul_eq_mul]
+  exact clock_mass hp hs hq
+
+theorem period_marginal (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k)))
+    {q v : ℕ} (hq : 0 < q) (hv : 0 < v) (hd : v ∣ q) :
+    (period μ q).map (fun y => y v) = (v:ℝ≥0∞) • (μ : Measure Symbolic).restrict (clock v) := by
+  ext s hm
+  rw [Measure.map_apply (measurable_pi_apply (X := fun _ : ℕ => Symbolic) v) hm,smul_apply,smul_eq_mul,
+    ← cell_sum hs hq hv hd s, ← sum_range_reflect]
+  unfold period
+  rw [sum_apply]
+  apply sum_congr rfl
+  intro n hn
+  have h := image_cell hp hs hq v n (mem_range.mp hn)
+  rw [← h,Measure.map_apply (trajectory_continuous _).measurable
+    (hm.preimage (measurable_pi_apply (X := fun _ : ℕ => Symbolic) v)),
+    Measure.map_apply (symbolicShift.continuous.iterate _).measurable hm]
+  rfl
+
+private lemma period_test (μ : ProbabilityMeasure Symbolic) (q : ℕ)
+    (f : Space → ℝ) (hf : Continuous f) :
+    ∫ y, f y ∂period μ q =
+      ∑ n ∈ range q, ∫ z in clock q, f (trajectory (n+1) z) ∂(μ : Measure Symbolic) := by
+  unfold period
+  rw [integral_finsetSum_measure]
+  · apply sum_congr rfl
+    intro n _
+    rw [integral_map (trajectory_continuous _).measurable.aemeasurable hf.aestronglyMeasurable]
+  · intro n _
+    exact hf.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
+
+private lemma period_diff (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k)))
+    {q : ℕ} (hq : 0 < q) (f : BoundedContinuousFunction Space ℝ) :
+    |(∫ y, f (shift y) ∂period μ q) - ∫ y, f y ∂period μ q| ≤ 2 * ‖f‖ / q := by
+  let g (n : ℕ) := ∫ z in clock q, f (trajectory (n+1) z) ∂(μ : Measure Symbolic)
+  have hc : ((μ : Measure Symbolic).restrict (clock q)).real Set.univ = 1 / (q:ℝ) := by
+    rw [measureReal_def,Measure.restrict_apply_univ,eq_div_iff (by positivity),mul_comm]
+    have h := congrArg ENNReal.toReal (clock_mass hp hs hq)
+    simpa using h
+  have hb (n : ℕ) : |g n| ≤ ‖f‖ * (1 / (q:ℝ)) := by
+    rw [← hc,← Real.norm_eq_abs]
+    exact norm_integral_le_of_norm_le_const (Eventually.of_forall fun z => f.norm_coe_le_norm _)
+  rw [period_test μ q (fun y => f (shift y)) (f.continuous.comp continuous_shift),period_test μ q _ f.continuous]
+  simp only [trajectory_next]
+  change |(∑ n ∈ range q, g (n+1)) - ∑ n ∈ range q, g n| ≤ _
+  rw [← sum_sub_distrib,sum_range_sub]
+  refine ((abs_sub _ _).trans (add_le_add (hb q) (hb 0))).trans ?_
+  exact le_of_eq (by ring)
+
+
+/-- The simultaneous average for modulus k!. -/
+def law (μ : ProbabilityMeasure Symbolic) (A : Set ℕ)
+    (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) (k : ℕ) :
+    ProbabilityMeasure Space :=
+  ⟨period μ k.factorial, period_prob hp hs (Nat.factorial_pos k)⟩
+
+private lemma marginal_limit {hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ}
+    {hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))}
+    {φ : ℕ → ℕ} (hφ : Tendsto φ atTop atTop) {J : ProbabilityMeasure Space}
+    (hc : Tendsto (law μ A hp hs ∘ φ) atTop (𝓝 J)) : Marginals J μ := by
+  intro v hv
+  let ν : ProbabilityMeasure Symbolic :=
+    ⟨(v:ℝ≥0∞) • (μ : Measure Symbolic).restrict (clock v), by
+      constructor
+      rw [smul_apply,smul_eq_mul, Measure.restrict_apply_univ]
+      exact clock_mass hp hs hv⟩
+  let ev (y : Space) := y v
+  have hev : Continuous ev := continuous_apply v
+  have hh : Tendsto (fun i => (law μ A hp hs (φ i)).map ev) atTop (𝓝 (J.map ev)) :=
+    ((ProbabilityMeasure.continuous_map hev).tendsto J).comp hc
+  have hh' : Tendsto (fun i => (law μ A hp hs (φ i)).map ev) atTop (𝓝 ν) := by
+    refine tendsto_const_nhds.congr' ?_
+    filter_upwards [hφ.eventually (eventually_ge_atTop v)] with i hi
+    apply ProbabilityMeasure.toMeasure_injective
+    rw [ProbabilityMeasure.toMeasure_map]
+    exact (period_marginal hp hs (Nat.factorial_pos (φ i)) hv (Nat.dvd_factorial hv hi)).symm
+  have he := congrArg ProbabilityMeasure.toMeasure (tendsto_nhds_unique hh hh')
+  rw [ProbabilityMeasure.toMeasure_map] at he
+  exact he
+
+private lemma invariant_limit {hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ}
+    {hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))}
+    {φ : ℕ → ℕ} (hφ : Tendsto φ atTop atTop) {J : ProbabilityMeasure Space}
+    (hc : Tendsto (law μ A hp hs ∘ φ) atTop (𝓝 J)) :
+    MeasurePreserving shift (J : Measure Space) J := by
+  let ν (i : ℕ) := law μ A hp hs (φ i)
+  have h1 : Tendsto (fun i => (ν i).map shift) atTop (𝓝 (J.map shift)) :=
+    ((ProbabilityMeasure.continuous_map continuous_shift).tendsto J).comp hc
+  have h2 : Tendsto (fun i => (ν i).map shift) atTop (𝓝 J) := by
+    refine ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mpr ?_
+    intro f
+    have hf := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hc f
+    have hdiff : Tendsto (fun i => (∫ z, f z ∂((ν i).map shift : Measure Space)) -
+        ∫ z, f z ∂(ν i : Measure Space)) atTop (𝓝 0) := by
+      have ht : Tendsto (fun i => (φ i).factorial) atTop atTop :=
+        tendsto_atTop_mono (fun _ => Nat.self_le_factorial _) hφ
+      have hlim : Tendsto (fun i => 2*‖f‖ / (φ i).factorial) atTop (𝓝 0) :=
+        tendsto_const_nhds.div_atTop (tendsto_natCast_atTop_atTop.comp ht)
+      rw [tendsto_iff_norm_sub_tendsto_zero]
+      refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim
+        (fun _ => norm_nonneg _) ?_
+      intro i
+      simp only [sub_zero,Real.norm_eq_abs,ProbabilityMeasure.toMeasure_map]
+      rw [integral_map continuous_shift.measurable.aemeasurable f.continuous.aestronglyMeasurable]
+      exact period_diff hp hs (Nat.factorial_pos (φ i)) f
+    simpa only [ν, Function.comp_apply,sub_add_cancel,zero_add] using hdiff.add hf
+  refine ⟨continuous_shift.measurable, ?_⟩
+  rw [← ProbabilityMeasure.toMeasure_map, tendsto_nhds_unique h1 h2]
+
+
+/-- All coordinates are read along one arithmetic progression. The base
+point can be chosen at an arbitrarily large multiple of a prescribed q,
+and the common difference can also be made arbitrarily large. -/
+def progressions (A : Set ℕ) (q k r : ℕ) : Set Space :=
+  {y | ∃ m n : ℕ, k ≤ m ∧ r ≤ n ∧ q ∣ m ∧ y = trajectory n (symbolicOrbit A m)}
+
+private lemma period_support
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k)))
+    {q Q : ℕ} (hQ : 0 < Q) (hd : q ∣ Q) (k : ℕ) :
+    ∀ᵐ y ∂period μ Q, y ∈ closure (progressions A q k 0) := by
+  refine ae_finsetSum_measure_iff.mpr fun n _ => ?_
+  apply (ae_map_iff (trajectory_continuous (n+1)).measurable.aemeasurable
+    (p := fun y => y ∈ closure (progressions A q k 0)) isClosed_closure.measurableSet).mpr
+  filter_upwards [ae_restrict_of_ae hs,ae_restrict_mem (clock_clopen Q).isClosed.measurableSet]
+    with z hz hq
+  have ht : z ∈ closure (clock Q ∩ Set.range fun m => symbolicOrbit A (m+k)) :=
+    (clock_clopen Q).isOpen.inter_closure ⟨hq,hz k⟩
+  apply map_mem_closure (trajectory_continuous (n+1)) ht
+  rintro _ ⟨h, m, rfl⟩
+  exact ⟨m+k,n+1,by omega,Nat.zero_le _,hd.trans ((orbit_clock A hQ _).mp h),rfl⟩
+
+private lemma support_limit {hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ}
+    {hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))}
+    {φ : ℕ → ℕ} (hφ : Tendsto φ atTop atTop) {J : ProbabilityMeasure Space}
+    (hc : Tendsto (law μ A hp hs ∘ φ) atTop (𝓝 J)) {q : ℕ} (hq : 0 < q) (k r : ℕ) :
+    ∀ᵐ y ∂(J : Measure Space), y ∈ closure (progressions A q k r) := by
+  have h0 : ∀ᵐ y ∂(J : Measure Space), y ∈ closure (progressions A q k 0) := by
+    let G := (closure (progressions A q k 0))ᶜ
+    have hg : IsOpen G := isClosed_closure.isOpen_compl
+    have hle := ProbabilityMeasure.le_liminf_measure_open_of_tendsto hc hg
+    have hlim : Tendsto (fun i => (law μ A hp hs (φ i) : Measure Space) G) atTop (𝓝 0) := by
+      refine tendsto_const_nhds.congr' ?_
+      filter_upwards [hφ.eventually (eventually_ge_atTop q)] with i hi
+      exact (ae_iff.mp (period_support hs (Nat.factorial_pos (φ i)) (Nat.dvd_factorial hq hi) k)).symm
+    exact ae_iff.mpr (le_antisymm (hle.trans hlim.liminf_eq.le) bot_le)
+  have hmap : Set.MapsTo shift^[r] (progressions A q k 0) (progressions A q k r) := by
+    rintro _ ⟨m,n,hm,_,hd,rfl⟩
+    refine ⟨m,n+r,hm,by omega,hd,?_⟩
+    induction r with
+    | zero => simp
+    | succ r ih => rw [Function.iterate_succ_apply',ih,trajectory_next,Nat.add_assoc]
+  have h1 := h0.mono fun _ hy => hmap.closure (continuous_shift.iterate r) hy
+  have hG : MeasurableSet (closure (progressions A q k r))ᶜ := isClosed_closure.isOpen_compl.measurableSet
+  have he := ((invariant_limit hφ hc).iterate r).measure_preimage hG.nullMeasurableSet
+  exact ae_iff.mpr (he.symm.trans (ae_iff.mp h1))
+
+/-- In addition to the required marginals, the joining retains joint
+approximation by progressions in the original symbolic orbit. -/
+theorem simultaneous_joining
+    (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ J : ProbabilityMeasure Space,
+      Marginals J μ ∧ MeasurePreserving shift (J : Measure Space) J ∧
+      (∀ᵐ y ∂(J : Measure Space), ∀ q : ℕ, 0 < q → ∀ k r : ℕ,
+        y ∈ closure (progressions A q k r)) ∧
+      ∃ φ : ℕ → ℕ, StrictMono φ ∧ Tendsto (law μ A hp hs ∘ φ) atTop (𝓝 J) := by
+  let _ : TopologicalSpace.PseudoMetrizableSpace (ProbabilityMeasure Space) :=
+    instPseudoMetrizableSpaceProbabilityMeasureOfSeparableSpace Space
+  obtain ⟨J,φ,hφ,hc⟩ := CompactSpace.tendsto_subseq (law μ A hp hs)
+  refine ⟨J,marginal_limit hφ.tendsto_atTop hc,invariant_limit hφ.tendsto_atTop hc,?_,φ,hφ,hc⟩
+  refine ae_all_iff.mpr fun q => ?_
+  by_cases hq : 0 < q
+  · simp only [hq,true_implies,ae_all_iff]
+    exact support_limit hφ.tendsto_atTop hc hq
+  · simp [hq]
+
+
+end Joining
+
+/-- Existence of an invariant joining with the prescribed marginals. -/
+theorem basic_joining (A : Set ℕ) (μ : ProbabilityMeasure Symbolic)
+    (he : Ergodic symbolicShift (μ : Measure Symbolic))
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ J : ProbabilityMeasure Joining.Space,
+      Joining.Marginals J μ ∧
+      MeasurePreserving Joining.shift (J : Measure Joining.Space) (J : Measure Joining.Space) := by
+  obtain ⟨J,hm,hJ,-⟩ := Joining.simultaneous_joining he.toMeasurePreserving hs
+  exact ⟨J,hm,hJ⟩
+
+end
+end BLMS
+
+
+/-!
+# Genericity on intervals and passage to arithmetic subsequences
+
+We first obtain the pointwise ergodic assertion from the maximal ergodic
+inequality. A countable collection of clopen sets suffices for the
+symbolic model. Each finite orbit segment of a generic point can be
+matched on finitely many such tests by a shift of the original point.
+-/
+
+namespace BLMS
+open Filter MeasureTheory Topology Finset Endpoint
+open scoped Classical
+noncomputable section
+
+namespace Generic
+
+variable {X : Type*} [MeasurableSpace X] {m : Measure X} {T : X → X}
+
+
+/-- An observable of negative integral has a.e. bounded partial sums from
+above. Unboundedness is invariant, and full measure is ruled out by
+the maximal ergodic inequality. -/
+private lemma bounded (he : Ergodic T m) {f : X → ℝ} (hf : Measurable f)
+    (hi : Integrable f m) (hn : (∫ x, f x ∂m) < 0) :
+    ∀ᵐ x ∂m, ∃ K : ℕ, ∀ n : ℕ, birkhoffSum T f n x ≤ (K:ℝ) := by
+  let S := {x | ∀ K : ℕ, ∃ n : ℕ, (K:ℝ) < birkhoffSum T f n x}
+  have hS : MeasurableSet S := by
+    have h : S = ⋂ K : ℕ, ⋃ n : ℕ, {x | (K:ℝ) < birkhoffSum T f n x} := by
+      ext; simp [S]
+    rw [h]
+    exact MeasurableSet.iInter fun K => MeasurableSet.iUnion fun n =>
+      measurableSet_lt measurable_const (measurable_birkhoffSum he.measurable hf)
+  have inv : T ⁻¹' S =ᵐ[m] S := by
+    refine ae_of_all _ fun x => ?_
+    constructor
+    · intro hx K
+      obtain ⟨k,hk⟩ := exists_nat_gt ((K:ℝ)-f x)
+      obtain ⟨n,hn'⟩ := hx k
+      refine ⟨n+1,?_⟩
+      rw [birkhoffSum_succ',Pi.add_apply,Function.comp_apply]
+      linarith
+    · intro hx K
+      obtain ⟨k,hk⟩ := exists_nat_gt ((K:ℝ)+f x)
+      obtain ⟨n,hn'⟩ := hx k
+      cases n with
+      | zero => simp [birkhoffSum] at hn'; linarith [Nat.cast_nonneg (α:=ℝ) k]
+      | succ n =>
+        rw [birkhoffSum_succ',Pi.add_apply,Function.comp_apply] at hn'
+        exact ⟨n, by linarith⟩
+  rcases eventuallyEmptyOrUniv_iff.mp (he.toPreErgodic.aeconst_set hS.nullMeasurableSet inv)
+      with h | h
+  · have hs : ∀ᵐ x ∂m, x ∈ {z | 0 < birkhoffSumSup T f z} := by
+      filter_upwards [h] with x hx
+      obtain ⟨n,hn'⟩ := hx 0
+      have ht : (0:ℝ) < birkhoffSum T f n x := by simpa using hn'
+      exact (EReal.coe_pos.mpr ht).trans_le (le_iSup (fun k => (↑(birkhoffSum T f k x) : EReal)) n)
+    have hm := setIntegral_birkhoffSumSup_nonneg m he.toMeasurePreserving hi
+    rw [Measure.restrict_eq_self_of_ae_mem hs] at hm
+    exact (hn.not_ge hm).elim
+  · filter_upwards [h] with x hx
+    change ¬ ∀ K : ℕ, ∃ n : ℕ, (K:ℝ) < birkhoffSum T f n x at hx
+    push Not at hx
+    exact hx
+
+
+variable [IsProbabilityMeasure m]
+
+private lemma upper (he : Ergodic T m) {f : X → ℝ} (hf : Measurable f)
+    (hi : Integrable f m) :
+    ∀ᵐ x ∂m, ∀ b : ℝ, (∫ z, f z ∂m) < b →
+      ∀ᶠ n : ℕ in atTop, birkhoffSum T f n x / (n:ℝ) < b := by
+  let a := ∫ z, f z ∂m
+  let u (k : ℕ) := a + 1/((k:ℝ)+1)
+  have hk (k : ℕ) : ∀ᵐ x ∂m, ∃ K : ℕ, ∀ n : ℕ,
+      birkhoffSum T (fun x => f x - u k) n x ≤ (K:ℝ) := by
+    refine bounded he (hf.sub measurable_const) (hi.sub (integrable_const _)) ?_
+    rw [integral_sub hi (integrable_const _),integral_const,probReal_univ,one_smul]
+    change a - (a + 1/((k:ℝ)+1)) < 0
+    exact sub_neg.mpr (lt_add_of_pos_right _ (by positivity))
+  filter_upwards [ae_all_iff.mpr hk] with x hx
+  intro b hb
+  obtain ⟨k,hk'⟩ := exists_nat_one_div_lt (sub_pos.mpr hb)
+  have hub : u k < b := by unfold u a; linarith
+  obtain ⟨K,hK⟩ := hx k
+  have ht : Tendsto (fun n : ℕ => (K:ℝ)/n) atTop (𝓝 0) :=
+    tendsto_const_nhds.div_atTop tendsto_natCast_atTop_atTop
+  filter_upwards [eventually_ge_atTop 1, ht.eventually (gt_mem_nhds (sub_pos.mpr hub))] with n hn hkn
+  have hp : 0 < (n:ℝ) := by exact_mod_cast hn
+  have hb' := hK n
+  simp only [birkhoffSum,sum_sub_distrib,sum_const,card_range,nsmul_eq_mul] at hb'
+  apply (div_lt_iff₀ hp).mpr
+  have hk'' := (div_lt_iff₀ hp).mp hkn
+  unfold birkhoffSum
+  nlinarith
+
+/-- Pointwise genericity for a measurable integrable real observable. -/
+theorem pointwise (he : Ergodic T m) {f : X → ℝ} (hf : Measurable f)
+    (hi : Integrable f m) :
+    ∀ᵐ x ∂m, Tendsto (fun n : ℕ => birkhoffSum T f n x / (n:ℝ))
+      atTop (𝓝 (∫ z, f z ∂m)) := by
+  filter_upwards [upper he hf hi,upper he hf.neg hi.neg] with x hu hl
+  refine tendsto_order.mpr ⟨?_,hu⟩
+  intro b hb
+  have hn : (∫ z, -f z ∂m) < -b := by rw [integral_neg]; exact neg_lt_neg hb
+  filter_upwards [hl (-b) hn] with n hh
+  simpa only [birkhoffSum,Pi.neg_apply,sum_neg_distrib,neg_div,neg_lt_neg_iff] using hh
+
+
+open TopologicalSpace
+
+private lemma clopen_generic {A : Set ℕ} {μ : ProbabilityMeasure Symbolic}
+    (he : Ergodic symbolicShift (μ : Measure Symbolic))
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ y : Symbolic,
+      (∀ k : ℕ, y ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) ∧
+      ∀ C : Set Symbolic, IsClopen C → Tendsto (fun n : ℕ =>
+        (∑ j ∈ range n, if symbolicShift^[j] y ∈ C then (1:ℝ) else 0) / (n:ℝ))
+          atTop (𝓝 ((μ : Measure Symbolic).real C)) := by
+  have _ : Countable (Clopens Symbolic) :=
+    Clopens.countable_iff_secondCountable.mpr inferInstance
+  have hg (C : Clopens Symbolic) :
+      ∀ᵐ y ∂(μ : Measure Symbolic), Tendsto (fun n : ℕ =>
+        (∑ j ∈ range n, if symbolicShift^[j] y ∈ (C : Set Symbolic) then (1:ℝ) else 0) / (n:ℝ))
+          atTop (𝓝 ((μ : Measure Symbolic).real C)) := by
+    have hm := C.isClopen.isClosed.measurableSet
+    have hf : Measurable ((C:Set Symbolic).indicator (fun _ => (1:ℝ))) :=
+      measurable_const.indicator hm
+    have hi : Integrable ((C:Set Symbolic).indicator (fun _ => (1:ℝ))) (μ : Measure Symbolic) :=
+      (integrable_const _).indicator hm
+    have h := pointwise he hf hi
+    rw [integral_indicator_const _ hm, smul_eq_mul, mul_one] at h
+    simpa only [birkhoffSum,Set.indicator_apply] using h
+  obtain ⟨x,hx,hg'⟩ := (hs.and (ae_all_iff.mpr hg)).exists
+  exact ⟨x,hx,fun C hC => hg' ⟨C,hC⟩⟩
+
+private lemma match_segments {A : Set ℕ} {y : Symbolic}
+    (hy : ∀ k : ℕ, y ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ l : ℕ → ℕ, (∀ N, N ≤ l N) ∧ ∀ C : Set Symbolic, IsClopen C →
+      ∀ᶠ N : ℕ in atTop, ∀ j ∈ range N.factorial,
+        symbolicOrbit A (l N+1+j) ∈ C ↔ symbolicShift^[j] y ∈ C := by
+  have _ : Countable (Clopens Symbolic) :=
+    Clopens.countable_iff_secondCountable.mpr inferInstance
+  obtain ⟨c,hc⟩ := exists_surjective_nat (Clopens Symbolic)
+  let E (i j : ℕ) : Set Symbolic := (symbolicShift^[j]) ⁻¹' (c i : Set Symbolic)
+  let U (i j : ℕ) : Set Symbolic := if y ∈ E i j then E i j else (E i j)ᶜ
+  have hU (i j : ℕ) : IsOpen (U i j) := by
+    have h : IsClopen (E i j) := (c i).isClopen.preimage (symbolicShift.continuous.iterate _)
+    unfold U
+    split
+    · exact h.isOpen
+    · exact h.isClosed.isOpen_compl
+  let V (N : ℕ) := ⋂ i ∈ range N, ⋂ j ∈ range N.factorial, U i j
+  have pick (N : ℕ) : ∃ m : ℕ, symbolicOrbit A (m+(N+1)) ∈ V N := by
+    have hop : IsOpen (V N) :=
+      isOpen_biInter_finset fun _ _ => isOpen_biInter_finset fun _ _ => hU _ _
+    have hmem : y ∈ V N := by
+      refine Set.mem_iInter₂.mpr fun i _ => Set.mem_iInter₂.mpr fun j _ => ?_
+      unfold U
+      split <;> assumption
+    obtain ⟨_,hz,m,rfl⟩ := mem_closure_iff.mp (hy (N+1)) (V N) hop hmem
+    exact ⟨m,hz⟩
+  choose m hm using pick
+  refine ⟨fun N => m N + N, fun _ => Nat.le_add_left _ _, ?_⟩
+  intro C hC
+  obtain ⟨i,hi⟩ := hc ⟨C,hC⟩
+  filter_upwards [eventually_ge_atTop (i+1)] with N hn
+  intro j hj
+  have hseg : symbolicOrbit A (m N + (N+1)) ∈ U i j :=
+    Set.mem_iInter₂.mp (Set.mem_iInter₂.mp (hm N) i (mem_range.mpr hn)) j hj
+  have happ (n a : ℕ) : symbolicShift^[a] (symbolicOrbit A n) = symbolicOrbit A (n+a) := by
+    induction a with
+    | zero => simp
+    | succ a ih => rw [Function.iterate_succ_apply',ih,symbolic_next,Nat.add_assoc]
+  unfold U E at hseg
+  simp only [Set.mem_preimage,hi] at hseg
+  rw [Nat.add_assoc (m N) N 1, ← happ]
+  split at hseg
+  · exact iff_of_true hseg (by assumption)
+  · exact iff_of_false hseg (by assumption)
+
+
+private lemma choose_windows {A : Set ℕ} {μ : ProbabilityMeasure Symbolic}
+    (he : Ergodic symbolicShift (μ : Measure Symbolic))
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ l : ℕ → ℕ, (∀ N, N ≤ l N) ∧ ∀ C : Set Symbolic, IsClopen C →
+      Tendsto (fun N => (∑ n ∈ Ioc (l N) (l N+N.factorial),
+        if symbolicOrbit A n ∈ C then (1:ℝ) else 0) / (N.factorial:ℝ))
+        atTop (𝓝 ((μ : Measure Symbolic).real C)) := by
+  obtain ⟨y,hy,ht⟩ := clopen_generic he hs
+  obtain ⟨l,hl,hm⟩ := match_segments hy
+  refine ⟨l,hl,fun C hC => ?_⟩
+  have hf : Tendsto Nat.factorial atTop atTop :=
+    tendsto_atTop_mono Nat.self_le_factorial tendsto_id
+  refine ((ht C hC).comp hf).congr' ?_
+  filter_upwards [hm C hC] with N hn
+  have hi : Ioc (l N) (l N+N.factorial) = Ico (l N+1) (l N+N.factorial+1) := by
+    ext k; simp
+  rw [hi,sum_Ico_eq_sum_range,show l N+N.factorial+1-(l N+1) = N.factorial by omega]
+  change (∑ j ∈ range N.factorial, if symbolicShift^[j] y ∈ C then (1:ℝ) else 0) / _ = _
+  congr 1
+  apply sum_congr rfl
+  intro j hj
+  simp only [hn j hj]
+
+
+/-- The average on multiples of v is read exactly by intersecting
+the tested clopen set with the v-th clock event. -/
+lemma multiples_sum (A : Set ℕ) (l r : ℕ) {v : ℕ} (hv : 0 < v) (C : Set Symbolic) :
+    (∑ n ∈ Ioc (l/v) (r/v), if symbolicOrbit A (v*n) ∈ C then (1:ℝ) else 0) =
+    ∑ n ∈ Ioc l r, if symbolicOrbit A n ∈ clock v ∩ C then (1:ℝ) else 0 := by
+  have hclock (n : ℕ) : symbolicOrbit A n ∈ clock v ↔ v ∣ n := by
+    have hv' : ((v-1:ℕ) : ℤ)+1 = v := by omega
+    simp [symbolicOrbit,clock,hv',Int.natCast_dvd_natCast]
+  have he : (∑ n ∈ (Ioc l r).filter (fun k => v ∣ k),
+      if symbolicOrbit A n ∈ C then (1:ℝ) else 0) =
+      ∑ n ∈ Ioc l r, if symbolicOrbit A n ∈ clock v ∩ C then (1:ℝ) else 0 := by
+    rw [sum_filter]
+    apply sum_congr rfl
+    intro n _
+    simp only [Set.mem_inter_iff,hclock]
+    by_cases hn : v ∣ n <;> simp [hn]
+  rw [← he]
+  refine sum_bij (fun j _ => v*j) ?_ ?_ ?_ (by intros; rfl)
+  · intro n hn
+    obtain ⟨h₁,h₂⟩ := mem_Ioc.mp hn
+    refine mem_filter.mpr ⟨mem_Ioc.mpr ⟨?_,?_⟩,dvd_mul_right _ _⟩
+    · rw [mul_comm]; exact (Nat.div_lt_iff_lt_mul hv).mp h₁
+    · rw [mul_comm]; exact (Nat.le_div_iff_mul_le hv).mp h₂
+  · exact fun _ _ _ _ h => Nat.eq_of_mul_eq_mul_left hv h
+  · intro j hj
+    obtain ⟨hj',n,rfl⟩ := mem_filter.mp hj
+    obtain ⟨h₁,h₂⟩ := mem_Ioc.mp hj'
+    refine ⟨n,mem_Ioc.mpr ⟨?_,?_⟩,rfl⟩
+    · exact (Nat.div_lt_iff_lt_mul hv).mpr (by rwa [mul_comm])
+    · exact (Nat.le_div_iff_mul_le hv).mpr (by rwa [mul_comm])
+
+private lemma aligned {N v : ℕ} (hv : 0 < v) (hN : v ≤ N) (l : ℕ) :
+    (l+N.factorial)/v - l/v = N.factorial/v := by
+  have hd := Nat.dvd_factorial hv hN
+  have hh := Nat.add_mul_div_left l (N.factorial/v) hv
+  rw [Nat.mul_div_cancel' hd] at hh
+  rw [hh, Nat.add_sub_cancel_left]
+
+private lemma multiple_limit {A : Set ℕ} {μ : ProbabilityMeasure Symbolic} {l : ℕ → ℕ}
+    (ht : ∀ C : Set Symbolic, IsClopen C →
+      Tendsto (fun N => (∑ n ∈ Ioc (l N) (l N+N.factorial),
+        if symbolicOrbit A n ∈ C then (1:ℝ) else 0) / (N.factorial:ℝ))
+        atTop (𝓝 ((μ : Measure Symbolic).real C))) {v : ℕ} (hv : 0 < v) :
+    Tendsto (fun N => (l N+N.factorial)/v - l N/v) atTop atTop ∧
+    ∀ C : Set Symbolic, IsClopen C →
+      Tendsto (fun N => (∑ n ∈ Ioc (l N/v) ((l N+N.factorial)/v),
+        if symbolicOrbit A (v*n) ∈ C then (1:ℝ) else 0) /
+          ((Ioc (l N/v) ((l N+N.factorial)/v)).card : ℝ))
+        atTop (𝓝 ((v:ℝ) * (μ : Measure Symbolic).real (clock v ∩ C))) := by
+  constructor
+  · apply tendsto_atTop.mpr
+    intro k
+    filter_upwards [eventually_ge_atTop v,eventually_ge_atTop (k*v)] with N hN hk
+    rw [aligned hv hN]
+    exact (Nat.le_div_iff_mul_le hv).mpr (hk.trans (Nat.self_le_factorial N))
+  intro C hC
+  have h := (ht _ ((clock_clopen v).inter hC)).const_mul (v:ℝ)
+  refine h.congr' ?_
+  filter_upwards [eventually_ge_atTop v] with N hN
+  rw [multiples_sum A _ _ hv, Nat.card_Ioc, aligned hv hN]
+  have hp : 0 < (v:ℝ) := by exact_mod_cast hv
+  have hq : (N.factorial : ℝ) = v * ((N.factorial/v:ℕ) : ℝ) := by
+    exact_mod_cast (Nat.mul_div_cancel' (Nat.dvd_factorial hv hN)).symm
+  rw [hq, ← mul_div_assoc, mul_div_mul_left _ _ hp.ne']
+  congr 1
+  apply sum_congr rfl
+  intro n _
+  split_ifs <;> rfl
+
+end Generic
+
+
+/-- The same sequence of intervals works for every positive modulus and
+every clopen event. The interval lengths are factorials, and the left
+endpoints tend to infinity. -/
+theorem symbolic_generic_multiples (A : Set ℕ) (μ : ProbabilityMeasure Symbolic)
+    (he : Ergodic symbolicShift (μ : Measure Symbolic))
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ l r : ℕ → ℕ, Tendsto l atTop atTop ∧ (∀ N, r N = l N + N.factorial) ∧
+      Tendsto (fun N => r N - l N) atTop atTop ∧
+      (∀ C : Set Symbolic, IsClopen C →
+        Tendsto (fun N => (∑ n ∈ Ioc (l N) (r N),
+          if symbolicOrbit A n ∈ C then (1:ℝ) else 0) / ((Ioc (l N) (r N)).card : ℝ))
+          atTop (𝓝 ((μ : Measure Symbolic).real C))) ∧
+      ∀ v : ℕ, 0 < v → Tendsto (fun N => r N/v - l N/v) atTop atTop ∧
+        ∀ C : Set Symbolic, IsClopen C →
+          Tendsto (fun N => (∑ n ∈ Ioc (l N/v) (r N/v),
+            if symbolicOrbit A (v*n) ∈ C then (1:ℝ) else 0) /
+              ((Ioc (l N/v) (r N/v)).card : ℝ))
+            atTop (𝓝 ((v:ℝ) * (μ : Measure Symbolic).real (clock v ∩ C))) := by
+  obtain ⟨l,hl,ht⟩ := Generic.choose_windows he hs
+  refine ⟨l,fun N => l N+N.factorial,tendsto_atTop_mono hl tendsto_id,fun _ => rfl,
+    ?_,?_,fun v hv => Generic.multiple_limit ht hv⟩
+  · simp only [Nat.add_sub_cancel_left]
+    exact tendsto_atTop_mono Nat.self_le_factorial tendsto_id
+  · simpa only [Nat.card_Ioc,Nat.add_sub_cancel_left] using ht
+
+/-- The original symbolic point is generic along a sequence of intervals. -/
+theorem symbolic_generic (A : Set ℕ) (μ : ProbabilityMeasure Symbolic)
+    (he : Ergodic symbolicShift (μ : Measure Symbolic))
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ l r : ℕ → ℕ, Tendsto (fun N => r N - l N) atTop atTop ∧
+      ∀ C : Set Symbolic, IsClopen C →
+        Tendsto (fun N => (∑ n ∈ Ioc (l N) (r N),
+          if symbolicOrbit A n ∈ C then (1:ℝ) else 0) / ((Ioc (l N) (r N)).card : ℝ))
+          atTop (𝓝 ((μ : Measure Symbolic).real C)) := by
+  obtain ⟨l,r,_,_,ht,hc,_⟩ := symbolic_generic_multiples A μ he hs
+  exact ⟨l,r,ht,hc⟩
+
+end
+end BLMS
+
+/-! ## Return sets -/
+
+namespace Weighted
+open Filter MeasureTheory Finset
+open scoped Topology
+noncomputable section
+
+variable {Ω : Type*} [MeasurableSpace Ω] {r : ℕ}
+
+/-- Joint return set, with the first factor at time zero. Speeds index the
+remaining factors. -/
+def returns (T : Ω → Ω) (s : Fin r → ℕ) (C : Set Ω) (m : ℕ) : Set Ω :=
+  {x | x ∈ C ∧ ∀ i, T^[s i * m] x ∈ C}
+
+end
+end Weighted
+
+/-! ## Interval recurrence statement -/
+
+namespace Weighted
+open MeasureTheory Finset Filter
+
+def MultipleRecurrence : Prop :=
+  ∀ {X : Type} [MeasurableSpace X] (μ : Measure X) [IsProbabilityMeasure μ] (T : X → X),
+  MeasurePreserving T μ μ → ∀ (r : ℕ) (s : Fin r → ℕ), (∀ i, 0 < s i) →
+  ∀ a b : ℕ → ℕ, Tendsto (fun N => b N - a N) atTop atTop →
+  ∀ C : Set X, MeasurableSet C → 0 < μ C → ∃ η : ℝ, 0 < η ∧
+    ∀ᶠ N in atTop, η * ((Ioc (a N) (b N)).card : ℝ) ≤
+      ∑ m ∈ Ioc (a N) (b N), μ.real (returns T s C m)
+end Weighted
+
+/-! ## Recurrence -/
+
+namespace Weighted
+open Filter MeasureTheory Finset
+open scoped Classical Topology
+
+namespace Recurrence
+
+/-- Failure of a uniform positive interval mean produces a common translate
+on which all the prescribed tests are small. The translate is found in a
+truncated interval, so no test crosses its upper endpoint. -/
+private theorem shift_small (F : ℕ → ℝ) (hF : ∀ n, 0 ≤ F n)
+    {a b : ℕ → ℕ} (hdiv : Tendsto (fun N => b N - a N) atTop atTop)
+    (hbad : ¬ ∃ η : ℝ, 0 < η ∧ ∀ᶠ N in atTop,
+      η * ((Ioc (a N) (b N)).card : ℝ) ≤ ∑ m ∈ Ioc (a N) (b N), F m)
+    {ε : ℝ} (hε : 0 < ε) {J : Type} [Fintype J] [Nonempty J] (w : J → ℕ) :
+    ∃ m : ℕ, ∀ j, F (m + w j) < ε := by
+  let D := univ.sup w
+  let q := (Fintype.card J : ℝ)
+  have hq : 0 < q := by
+    unfold q
+    exact_mod_cast Fintype.card_pos
+  have hs := not_eventually.mp (show ¬ ∀ᶠ N in atTop,
+      ε/(2*q) * ((Ioc (a N) (b N)).card : ℝ) ≤ ∑ m ∈ Ioc (a N) (b N), F m
+    from fun h => hbad ⟨_, by positivity, h⟩)
+  obtain ⟨N, hN, hlen⟩ :=
+    (hs.and_eventually (hdiv.eventually (eventually_ge_atTop (2*D)))).exists
+  let I := Ioc (a N) (b N)
+  let K := Ioc (a N) (b N - D)
+  have hlen' : (I.card : ℝ) ≤ 2 * K.card := by
+    have hc : I.card ≤ 2 * K.card := by
+      simp only [I, K, Nat.card_Ioc]
+      omega
+    exact_mod_cast hc
+  have hbound (j : J) : ∑ m ∈ K, F (m+w j) ≤ ∑ m ∈ I, F m := by
+    rw [← sum_image (f := F) (g := fun m => m+w j) (add_left_injective _).injOn]
+    refine sum_le_sum_of_subset_of_nonneg ?_ (fun m _ _ => hF m)
+    intro z hz
+    obtain ⟨m, hm, rfl⟩ := mem_image.mp hz
+    have hj : w j ≤ D := le_sup (f := w) (mem_univ j)
+    obtain ⟨hm₁, hm₂⟩ := mem_Ioc.mp hm
+    exact mem_Ioc.mpr ⟨by omega, by omega⟩
+  have hsum : (∑ m ∈ K, ∑ j, F (m+w j)) < ∑ _m ∈ K, ε := by
+    rw [sum_comm]
+    calc
+      _ ≤ ∑ _j : J, ∑ m ∈ I, F m := sum_le_sum (fun j _ => hbound j)
+      _ = q * ∑ m ∈ I, F m := by rw [sum_const, card_univ, nsmul_eq_mul]
+      _ < q * (ε/(2*q) * (I.card : ℝ)) := mul_lt_mul_of_pos_left (not_le.mp hN) hq
+      _ ≤ q * (ε/(2*q) * (2 * (K.card : ℝ))) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hlen' (by positivity)) hq.le
+      _ = ∑ _m ∈ K, ε := by rw [sum_const, nsmul_eq_mul]; field_simp
+  obtain ⟨m, _, hm⟩ := exists_lt_of_sum_lt hsum
+  exact ⟨m, fun j => lt_of_le_of_lt
+    (single_le_sum (f := fun j => F (m+w j)) (fun _ _ => hF _) (mem_univ j)) hm⟩
+
+private def step {k n : ℕ} (d : Fin n → ℕ) (v : Fin n → Option (Fin k)) : ℕ :=
+  ∑ i, if v i = none then d i else 0
+
+/-- Build a finite sequence all of whose nonempty subset sums have
+small return measure. The option-valued words encode the subsets. -/
+private theorem small_steps (F : ℕ → ℝ) (hF : ∀ n, 0 ≤ F n)
+    {a b : ℕ → ℕ} (hdiv : Tendsto (fun N => b N - a N) atTop atTop)
+    (hbad : ¬ ∃ η : ℝ, 0 < η ∧ ∀ᶠ N in atTop,
+      η * ((Ioc (a N) (b N)).card : ℝ) ≤ ∑ m ∈ Ioc (a N) (b N), F m)
+    {ε : ℝ} (hε : 0 < ε) (k n : ℕ) :
+    ∃ d : Fin n → ℕ, ∀ v : Fin n → Option (Fin k), (∃ i, v i = none) → F (step d v) < ε := by
+  induction n with
+  | zero =>
+    refine ⟨Fin.elim0, ?_⟩
+    rintro _ ⟨i, _⟩
+    exact i.elim0
+  | succ n ih =>
+    obtain ⟨d, hd⟩ := ih
+    obtain ⟨m, hm⟩ := shift_small F hF hdiv hbad hε (step (k := k) d)
+    let d' : Fin (n+1) → ℕ := Fin.cons (α := fun _ => ℕ) m d
+    refine ⟨d', fun v hv => ?_⟩
+    let t := fun i : Fin n => v i.succ
+    have he : step d' v = (if v 0 = none then m else 0) + step d t := by
+      simp only [step, Fin.sum_univ_succ, d', Fin.cons_succ, Fin.cons_zero, t]
+    rw [he]
+    split
+    · exact hm t
+    · next h =>
+        rw [zero_add]
+        apply hd
+        obtain ⟨i, hi⟩ := hv
+        cases i using Fin.cases with
+        | zero => exact (h hi).elim
+        | succ i => exact ⟨i, hi⟩
+
+/-- If every event indexed by a word has probability c and membership in
+at least c/2 of the events implies membership in U, then P(U) ≥ c/2. -/
+private theorem dense_mass {Ω W : Type} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsProbabilityMeasure μ] [Fintype W] [Nonempty W]
+    (E : W → Set Ω) (hE : ∀ w, MeasurableSet (E w))
+    {c : ℝ} (hc : 0 < c) (he : ∀ w, μ.real (E w) = c)
+    (U : Set Ω) (hU : MeasurableSet U)
+    (hcov : ∀ x, c/2 * (Fintype.card W : ℝ) ≤
+      ((univ.filter (fun w => x ∈ E w)).card : ℝ) → x ∈ U) :
+    c/2 ≤ μ.real U := by
+  let N := (Fintype.card W : ℝ)
+  have hN : 0 < N := by unfold N; exact_mod_cast Fintype.card_pos
+  let g (w : W) : Ω → ℝ := (E w).indicator 1
+  have hg (w : W) : Integrable (g w) μ := (integrable_const (1 : ℝ)).indicator (hE w)
+  have ht : (fun x => ∑ w, g w x) ≤ᵐ[μ]
+      fun x => c/2 * N + U.indicator (fun _ => N) x := by
+    refine Eventually.of_forall fun x => ?_
+    have hcount : ∑ w, g w x = ((univ.filter fun w => x ∈ E w).card : ℝ) := by
+      simp only [g, Set.indicator_apply, Pi.one_apply, sum_boole]
+    dsimp only
+    rw [hcount]
+    by_cases h : x ∈ U
+    · rw [Set.indicator_of_mem h]
+      have hu : ((univ.filter fun w => x ∈ E w).card : ℝ) ≤ N := by
+        unfold N
+        exact_mod_cast card_le_univ _
+      exact hu.trans (le_add_of_nonneg_left (by positivity))
+    · rw [Set.indicator_of_notMem h, add_zero]
+      exact le_of_not_ge (fun h' => h (hcov x h'))
+  have hint := integral_mono_ae (integrable_finsetSum _ fun w _ => hg w)
+    ((integrable_const _).add ((integrable_const _).indicator hU)) ht
+  simp only [Pi.add_apply] at hint
+  rw [integral_finsetSum _ (fun w _ => hg w), integral_add (integrable_const _)
+    ((integrable_const _).indicator hU), integral_const, probReal_univ, one_smul,
+    integral_indicator_const _ hU, smul_eq_mul] at hint
+  have hi (w : W) : ∫ x, g w x ∂μ = c := (integral_indicator_one (hE w)).trans (he w)
+  simp_rw [hi] at hint
+  rw [sum_const, card_univ, nsmul_eq_mul] at hint
+  change N * c ≤ _ at hint
+  apply le_of_mul_le_mul_right _ hN
+  linarith
+
+private def speed {r : ℕ} (s : Fin r → ℕ) : Fin (r+1) → ℕ :=
+  Fin.cons (α := fun _ => ℕ) 0 s
+
+private def time {r n : ℕ} (s : Fin r → ℕ) (d : Fin n → ℕ) (w : Fin n → Fin (r+1)) :=
+  ∑ i, speed s (w i) * d i
+
+private def base {r n : ℕ} (s : Fin r → ℕ) (d : Fin n → ℕ)
+    (v : Fin n → Option (Fin (r+1))) :=
+  time s d (fun i => (v i).getD 0)
+
+private theorem time_line {r n : ℕ} (s : Fin r → ℕ) (d : Fin n → ℕ)
+    (v : Fin n → Option (Fin (r+1))) (j : Fin r) :
+    time s d (fun i => (v i).getD j.succ) = s j * step d v + base s d v := by
+  unfold base time step
+  rw [mul_sum, ← sum_add_distrib]
+  refine sum_congr rfl fun i _ => ?_
+  cases hv : v i with
+  | none => simp [speed, hv]
+  | some a => simp [hv]
+
+private theorem word_recurrence {Ω : Type} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsProbabilityMeasure μ] {T : Ω → Ω} (hT : MeasurePreserving T μ μ)
+    {r n : ℕ} (s : Fin r → ℕ) {C : Set Ω} (hC : MeasurableSet C) (hc : 0 < μ.real C)
+    (hline : ∀ A : Finset (Fin n → Fin (r+1)), μ.real C / 2 *
+      (Fintype.card (Fin n → Fin (r+1)) : ℝ) ≤ (A.card : ℝ) →
+        ∃ v : Fin n → Option (Fin (r+1)), (∃ i, v i = none) ∧
+          ∀ a, (fun i => (v i).getD a) ∈ A)
+    (d : Fin n → ℕ) :
+    μ.real C / 2 ≤
+      ∑ v ∈ univ.filter (fun v : Fin n → Option (Fin (r+1)) => ∃ i, v i = none),
+        μ.real (returns T s C (step d v)) := by
+  let L := univ.filter (fun v : Fin n → Option (Fin (r+1)) => ∃ i, v i = none)
+  let E (w : Fin n → Fin (r+1)) := (T^[time s d w]) ⁻¹' C
+  let R (v : Fin n → Option (Fin (r+1))) := returns T s C (step d v)
+  let G (v : Fin n → Option (Fin (r+1))) := (T^[base s d v]) ⁻¹' R v
+  have hR v : MeasurableSet (R v) := by
+    unfold R returns
+    rw [Set.ofPred_and, Set.ofPred_forall]
+    exact hC.inter (MeasurableSet.iInter (fun i => hC.preimage (hT.iterate _).measurable))
+  have hG v : MeasurableSet (G v) := (hR v).preimage (hT.iterate _).measurable
+  let U := ⋃ v ∈ L, G v
+  have hU : MeasurableSet U := MeasurableSet.iUnion fun v => MeasurableSet.iUnion fun _ => hG v
+  have hcvr (x : Ω) (hx : μ.real C / 2 * (Fintype.card (Fin n → Fin (r+1)) : ℝ) ≤
+      ((univ.filter (fun w => x ∈ E w)).card : ℝ)) : x ∈ U := by
+    obtain ⟨v, hv, ha⟩ := hline _ hx
+    refine Set.mem_iUnion₂.mpr ⟨v, mem_filter.mpr ⟨mem_univ _, hv⟩, ?_⟩
+    have hx' (a : Fin (r+1)) :
+        T^[time s d (fun i => (v i).getD a)] x ∈ C := (mem_filter.mp (ha a)).2
+    refine ⟨hx' 0, fun j => ?_⟩
+    have ht := hx' j.succ
+    rw [time_line s d v j, Function.iterate_add_apply] at ht
+    exact ht
+  have hm := dense_mass μ E (fun _ => hC.preimage (hT.iterate _).measurable)
+    hc (fun _ => (hT.iterate _).measureReal_preimage hC.nullMeasurableSet) U hU hcvr
+  refine (hm.trans (measureReal_biUnion_finset_le L G)).trans_eq ?_
+  exact sum_congr rfl fun v _ => (hT.iterate _).measureReal_preimage (hR v).nullMeasurableSet
+
+end Recurrence
+
+open Recurrence in
+/-- Finite density Hales–Jewett implies the interval multiple recurrence
+estimate for arbitrary positive speeds. No independence of the events is used. -/
+theorem recurrence_of_dhj (h : DHJ) : MultipleRecurrence := by
+  intro X _ μ _ T hT r s _ a b ht C hC hpos
+  have hc : 0 < μ.real C := ENNReal.toReal_pos hpos.ne' (measure_ne_top _ _)
+  obtain ⟨n, hline⟩ := h (r+1) (by omega) (μ.real C/2) (by positivity)
+  let L := univ.filter (fun v : Fin n → Option (Fin (r+1)) => ∃ i, v i = none)
+  let ε := μ.real C/2 / ((L.card : ℝ)+1)
+  have he : 0 < ε := by unfold ε; positivity
+  let F (m : ℕ) := μ.real (returns T s C m)
+  by_contra hbad
+  obtain ⟨d, hd⟩ := small_steps F (fun _ => measureReal_nonneg) ht hbad he (r+1) n
+  have h₁ : μ.real C/2 ≤ ∑ v ∈ L, F (step d v) :=
+    word_recurrence μ hT s hC hc hline d
+  have h₂ : (∑ v ∈ L, F (step d v)) ≤ ∑ _v ∈ L, ε :=
+    sum_le_sum fun v hv => (hd v (mem_filter.mp hv).2).le
+  rw [sum_const, nsmul_eq_mul] at h₂
+  have h₃ : ((L.card : ℝ)+1) * ε = μ.real C/2 :=
+    mul_div_cancel₀ _ (by positivity)
+  linarith
+end Weighted
+
+namespace Weighted
+
+/-- An interval lower bound, including intervals whose left endpoints vary. -/
+theorem multiple_recurrence : MultipleRecurrence := recurrence_of_dhj density_hales_jewett
+
+end Weighted
+
+/-!
+# Return to a product set under different powers
+
+This interval version of the product recurrence theorem uses a common
+multiple of the invariant speeds. It follows the argument of Kra, Moreira,
+Richter and Robertson in Theorem 6.3 of *The density finite sums theorem*.
+-/
+
+namespace BLMS
+open Filter MeasureTheory Finset
+open scoped Classical
+noncomputable section
+
+variable {X : Type} {r : ℕ}
+
+def step (T : X → X) (v : Fin r → ℕ) (z : Fin r → X) : Fin r → X :=
+  fun i => T^[v i] (z i)
+
+def box (U : Fin r → Set X) : Set (Fin r → X) := {z | ∀ i, z i ∈ U i}
+
+theorem step_iterate (T : X → X) (v : Fin r → ℕ) (n : ℕ) (z : Fin r → X) (i : Fin r) :
+    (step T v)^[n] z i = T^[v i * n] (z i) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Function.iterate_succ_apply']
+    change T^[v i] ((step T v)^[n] z i) = _
+    rw [ih,Nat.mul_succ,add_comm,Function.iterate_add_apply]
+
+theorem step_measurable [MeasurableSpace X] {T : X → X} (hm : Measurable T)
+    (v : Fin r → ℕ) : Measurable (step T v) :=
+  Measurable.of_eval fun i => (hm.iterate (v i)).comp (measurable_pi_apply i)
+
+theorem box_measurable [MeasurableSpace X] {U : Fin r → Set X}
+    (hU : ∀ i, MeasurableSet (U i)) : MeasurableSet (box U) := by
+  rw [box,Set.ofPred_forall]
+  exact MeasurableSet.iInter fun i => (hU i).preimage (measurable_pi_apply i)
+
+private lemma shrink_interval (a b c : ℕ) (hc : 0 < c) :
+    b - a ≤ (b/c - a/c)*c + c := by
+  rw [Nat.mul_sub_right_distrib]
+  have h₀ := Nat.div_mul_le_self a c
+  have h₁ := Nat.lt_div_mul_add (a := b) hc
+  omega
+
+private lemma shrink_tendsto (a b : ℕ → ℕ) (c : ℕ) (hc : 0 < c)
+    (hlen : Tendsto (fun N => b N - a N) atTop atTop) :
+    Tendsto (fun N => b N / c - a N / c) atTop atTop := by
+  refine tendsto_atTop.2 fun m => ?_
+  filter_upwards [hlen.eventually (eventually_ge_atTop (m*c+c))] with N hN
+  have h := hN.trans (shrink_interval _ _ _ hc)
+  exact Nat.le_of_mul_le_mul_right (Nat.le_of_add_le_add_right h) hc
+
+private lemma shrink_card (a b c : ℕ) (hc : 0 < c) (h : 2*c ≤ b-a) :
+    ((Ioc a b).card : ℝ) ≤ (2*(c:ℝ)) * ((Ioc (a/c) (b/c)).card : ℝ) := by
+  rw [Nat.card_Ioc, Nat.card_Ioc]
+  have hh : b-a ≤ 2*c*(b/c-a/c) := by
+    have := shrink_interval a b c hc
+    rw [mul_assoc,mul_comm c (b/c-a/c)]
+    omega
+  exact_mod_cast hh
+
+/-- For a positive-measure product set, invariance under the vector v
+implies a positive lower bound for the average of returns along u. -/
+theorem product_recurrence {X : Type} [MeasurableSpace X] {r : ℕ}
+    (T : X → X) (_hm : Measurable T) (u v : Fin r → ℕ)
+    (hu : ∀ i, 0 < u i) (hv : ∀ i, 0 < v i)
+    (μ : Measure (Fin r → X)) [IsProbabilityMeasure μ] (hμ : MeasurePreserving (step T v) μ μ)
+    (a b : ℕ → ℕ) (hlen : Tendsto (fun N => b N - a N) atTop atTop)
+    (U : Fin r → Set X) (hU : ∀ i, MeasurableSet (U i)) (hp : 0 < μ (box U)) :
+    ∃ η : ℝ, 0 < η ∧ ∀ᶠ N in atTop, η * ((Ioc (a N) (b N)).card : ℝ) ≤
+      ∑ n ∈ Ioc (a N) (b N), μ.real (box U ∩ (step T u)^[n] ⁻¹' (box U)) := by
+  let c := ∏ i, v i
+  have hc : 0 < c := prod_pos fun i _ => hv i
+  have hd (i : Fin r) : v i ∣ c := dvd_prod_of_mem v (mem_univ i)
+  let w := fun i => (c / v i) * u i
+  have hw (i : Fin r) : 0 < w i :=
+    Nat.mul_pos (Nat.div_pos (Nat.le_of_dvd hc (hd i)) (hv i)) (hu i)
+  have hw' (i : Fin r) (m : ℕ) : v i * (w i * m) = u i * (m*c) := by
+    unfold w
+    rw [← mul_assoc, ← mul_assoc, Nat.mul_div_cancel' (hd i)]
+    ring
+  obtain ⟨η,hη,h⟩ := Weighted.multiple_recurrence μ (step T v) hμ r w hw
+    (fun N => a N / c) (fun N => b N / c) (shrink_tendsto a b c hc hlen)
+    (box U) (box_measurable hU) hp
+  let F (n : ℕ) := μ.real (box U ∩ (step T u)^[n] ⁻¹' box U)
+  have hsub (m : ℕ) :
+      μ.real (Weighted.returns (step T v) w (box U) m) ≤ F (m*c) := by
+    refine measureReal_mono ?_
+    rintro z ⟨h₁,h₂⟩
+    refine ⟨h₁,?_⟩
+    intro i
+    have hi := h₂ i i
+    rw [step_iterate,hw'] at hi
+    rw [step_iterate]
+    exact hi
+  refine ⟨η / (2*c),by positivity,?_⟩
+  filter_upwards [h,hlen.eventually (eventually_ge_atTop (2*c))] with N hN hbig
+  let D := Ioc (a N/c) (b N/c)
+  have hD : D.image (fun m => m*c) ⊆ Ioc (a N) (b N) := by
+    intro n hn
+    obtain ⟨m,hm',rfl⟩ := mem_image.mp hn
+    obtain ⟨hl,hr⟩ := mem_Ioc.mp hm'
+    exact mem_Ioc.mpr ⟨(Nat.div_lt_iff_lt_mul hc).mp hl,(Nat.le_div_iff_mul_le hc).mp hr⟩
+  calc
+    _ ≤ η / (2*c) * (2*c * (D.card:ℝ)) :=
+      mul_le_mul_of_nonneg_left (shrink_card _ _ _ hc hbig) (by positivity)
+    _ = η * D.card := by field_simp
+    _ ≤ ∑ m ∈ D, μ.real (Weighted.returns (step T v) w (box U) m) := hN
+    _ ≤ ∑ m ∈ D, F (m*c) := sum_le_sum fun m _ => hsub m
+    _ = ∑ n ∈ D.image (fun m => m*c), F n :=
+      (sum_image (fun _ _ _ _ he => Nat.mul_right_cancel hc he)).symm
+    _ ≤ _ := sum_le_sum_of_subset_of_nonneg hD fun _ _ _ => measureReal_nonneg
+
+end
+end BLMS
+
+namespace BLMS
+open Filter MeasureTheory Finset Topology
+open scoped Classical
+noncomputable section
+
+variable {X : Type} [MeasurableSpace X] {r : ℕ}
+
+/-- The positive lower bound for box recurrence extends to measurable
+product weights with positive integral. -/
+theorem weighted_product_recurrence (T : X → X) (hm : Measurable T)
+    (u v : Fin r → ℕ) (hu : ∀ i, 0 < u i) (hv : ∀ i, 0 < v i)
+    (μ : Measure (Fin r → X)) [IsProbabilityMeasure μ]
+    (hμ : MeasurePreserving (step T v) μ μ)
+    (a b : ℕ → ℕ) (hlen : Tendsto (fun N => b N - a N) atTop atTop)
+    (g : Fin r → X → ℝ) (hg : ∀ i, Measurable (g i))
+    (hg0 : ∀ i x, 0 ≤ g i x) (hg1 : ∀ i x, g i x ≤ 1)
+    (hp : 0 < ∫ z, ∏ i, g i (z i) ∂μ) :
+    ∃ ε : ℝ, 0 < ε ∧ ∀ᶠ N in atTop, ε ≤
+      (∑ n ∈ Ioc (a N) (b N), ∫ z, (∏ i, g i (z i)) * (∏ i, g i ((step T u)^[n] z i)) ∂μ)
+        / ((Ioc (a N) (b N)).card : ℝ) := by
+  let G : (Fin r → X) → ℝ := fun z => ∏ i, g i (z i)
+  change 0 < ∫ z, G z ∂μ at hp
+  have hG0 (z) : 0 ≤ G z := prod_nonneg (fun i _ => hg0 i _)
+  have hG1 (z) : G z ≤ 1 := prod_le_one₀ (fun i _ => hg0 i _) (fun i _ => hg1 i _)
+  have hG : Measurable G :=
+    Finset.measurable_prod _ (fun i _ => (hg i).comp (measurable_pi_apply i))
+  have hGi : Integrable G μ :=
+    (integrable_const (1:ℝ)).mono' hG.aestronglyMeasurable
+      (.of_forall fun z => by rw [Real.norm_of_nonneg (hG0 z)]; exact hG1 z)
+  let c := (∫ z, G z ∂μ) / 2
+  have hc : 0 < c := half_pos hp
+  let U (i : Fin r) := {x | c < g i x}
+  have hU (i) : MeasurableSet (U i) := measurableSet_lt measurable_const (hg i)
+  have hbox := box_measurable hU
+  have hpos : 0 < μ (box U) := by
+    by_contra! h
+    have hle : ∀ᵐ z ∂μ, G z ≤ c := by
+      apply ae_iff.mpr
+      refine measure_mono_null ?_ (nonpos_iff_eq_zero.mp h)
+      intro z hz i
+      have hsub : G z ≤ ∏ j ∈ ({i} : Finset (Fin r)), g j (z j) :=
+        prod_le_prod_of_subset_of_le_one₀ (subset_univ _) (fun j _ => hg0 j _)
+          (fun j _ _ => hg1 j _)
+      rw [prod_singleton] at hsub
+      exact lt_of_lt_of_le (lt_of_not_ge hz) hsub
+    have hi := integral_mono_ae hGi (integrable_const c) hle
+    rw [integral_const, probReal_univ, one_smul] at hi
+    dsimp [c] at hi
+    linarith
+  have low (z) (hz : z ∈ box U) : c^r ≤ G z := by
+    have h := prod_le_prod₀ (s := univ) (f := fun _ : Fin r => c)
+      (g := fun i => g i (z i)) (fun _ _ => hc.le) (fun i _ => le_of_lt (hz i))
+    simpa [G] using h
+  obtain ⟨η,hη,hav⟩ := product_recurrence T hm u v hu hv μ hμ a b hlen U hU hpos
+  have hstep := step_measurable hm u
+  let w := c^r * c^r
+  have hw : 0 < w := by unfold w; positivity
+  have lower (n : ℕ) :
+      w * μ.real (box U ∩ (step T u)^[n] ⁻¹' box U) ≤
+        ∫ z, G z * G ((step T u)^[n] z) ∂μ := by
+    let B := box U ∩ (step T u)^[n] ⁻¹' box U
+    have hB : MeasurableSet B := hbox.inter (hbox.preimage (hstep.iterate n))
+    have hi : Integrable (fun z => G z * G ((step T u)^[n] z)) μ := by
+      refine hGi.mono' (hG.mul (hG.comp (hstep.iterate n))).aestronglyMeasurable ?_
+      exact .of_forall fun z => by
+        rw [Real.norm_of_nonneg (mul_nonneg (hG0 z) (hG0 _))]
+        exact mul_le_of_le_one_right (hG0 z) (hG1 _)
+    rw [← integral_indicator_one hB, ← integral_const_mul]
+    refine integral_mono (((integrable_const (1:ℝ)).indicator hB).const_mul w) hi ?_
+    intro z
+    change w * B.indicator (1 : (Fin r → X) → ℝ) z ≤ G z * G ((step T u)^[n] z)
+    by_cases hz : z ∈ B
+    · rw [Set.indicator_of_mem hz, Pi.one_apply, mul_one]
+      exact mul_le_mul (low _ hz.1) (low _ hz.2) (by positivity) (hG0 z)
+    · rw [Set.indicator_of_notMem hz, mul_zero]
+      exact mul_nonneg (hG0 z) (hG0 _)
+  refine ⟨w*η,mul_pos hw hη,?_⟩
+  filter_upwards [hav, hlen.eventually (eventually_gt_atTop (0:ℕ))] with N hN hlen'
+  have hcard : 0 < ((Ioc (a N) (b N)).card : ℝ) := by
+    rw [Nat.card_Ioc]
+    exact_mod_cast hlen'
+  rw [le_div_iff₀ hcard, mul_assoc]
+  apply (mul_le_mul_of_nonneg_left hN hw.le).trans
+  rw [mul_sum]
+  exact sum_le_sum fun n _ => lower n
+
+end
+end BLMS
+
+/-!
+# Recurrence for cylinders in the joining
+
+Restrict to the finitely many coordinates occurring in the cylinder and
+push the joining forward under this projection.
+-/
+namespace BLMS.Joining
+open Filter Finset MeasureTheory Topology BLMS.Endpoint
+open scoped Classical
+noncomputable section
+
+def cylinder (S : Finset ℕ) (U : ℕ → Set Symbolic) : Set Space :=
+  {y | ∀ v ∈ S, y v ∈ U v}
+
+def returned (u : ℕ → ℕ) (U : ℕ → Set Symbolic) (n : ℕ) (v : ℕ) : Set Symbolic :=
+  symbolicShift^[u v * n] ⁻¹' U v
+
+theorem cylinder_recurrence (J : ProbabilityMeasure Space)
+    (hJ : MeasurePreserving shift (J : Measure Space) J)
+    (S : Finset ℕ) (hS : ∀ v ∈ S, 0 < v) (u : ℕ → ℕ) (hu : ∀ v ∈ S, 0 < u v)
+    (U : ℕ → Set Symbolic) (hU : ∀ v, IsClopen (U v))
+    (hp : 0 < (J : Measure Space) (cylinder S U))
+    (l r : ℕ → ℕ) (hlen : Tendsto (fun N => r N - l N) atTop atTop) :
+    ∃ ε : ℝ, 0 < ε ∧ ∀ᶠ N in atTop, ε ≤
+      (∑ n ∈ Ioc (l N) (r N), (J : Measure Space).real
+        (cylinder S U ∩ cylinder S (returned u U n))) / ((Ioc (l N) (r N)).card : ℝ) := by
+  let e : Fin S.card ≃ S := S.equivFin.symm
+  let v (i : Fin S.card) := (e i).val
+  let π (y : Space) (i : Fin S.card) := y (v i)
+  let ν := J.map π
+  have hπ : MeasurePreserving π (J : Measure Space) (ν : Measure (Fin S.card → Symbolic)) :=
+    ⟨Measurable.of_eval (fun i => measurable_pi_apply (v i)), (ProbabilityMeasure.toMeasure_map J).symm⟩
+  have hT : Measurable symbolicShift := symbolicShift.continuous.measurable
+  have hv : MeasurePreserving (step symbolicShift v) (ν : Measure (Fin S.card → Symbolic)) ν :=
+    hπ.of_semiconj hJ (fun y => rfl) (step_measurable hT v)
+  have pull (W : ℕ → Set Symbolic) : π ⁻¹' box (W ∘ v) = cylinder S W := by
+    ext y
+    constructor
+    · intro hy w hw
+      obtain ⟨i,hi⟩ := e.surjective ⟨w,hw⟩
+      have he : v i = w := congrArg Subtype.val hi
+      rw [← he]
+      exact hy i
+    · intro hy i
+      exact hy (v i) (e i).property
+  have hm (i) : MeasurableSet ((U ∘ v) i) := (hU _).isOpen.measurableSet
+  have hb := box_measurable hm
+  have hp' : 0 < (ν : Measure (Fin S.card → Symbolic)) (box (U ∘ v)) := by
+    rwa [← hπ.measure_preimage hb.nullMeasurableSet,pull]
+  obtain ⟨ε,hε,hrec⟩ := product_recurrence symbolicShift hT (u ∘ v) v
+    (fun i => hu _ (e i).property) (fun i => hS _ (e i).property)
+    (ν : Measure (Fin S.card → Symbolic)) hv l r hlen (U ∘ v) hm hp'
+  refine ⟨ε,hε,?_⟩
+  filter_upwards [hrec, hlen.eventually (eventually_gt_atTop (0:ℕ))] with N hN hsize
+  have hcard : 0 < ((Ioc (l N) (r N)).card : ℝ) := by
+    rw [Nat.card_Ioc]
+    exact_mod_cast hsize
+  rw [le_div_iff₀ hcard]
+  refine hN.trans (le_of_eq (sum_congr rfl fun n _ => ?_))
+  have he : (step symbolicShift (u ∘ v))^[n] ⁻¹' box (U ∘ v) =
+      box ((returned u U n) ∘ v) := by
+    ext z
+    simp only [Set.mem_preimage, box, Set.mem_ofPred_eq, step_iterate,
+      Function.comp_apply, returned]
+  have htest := hb.inter (hb.preimage ((step_measurable hT (u ∘ v)).iterate n))
+  rw [← hπ.measureReal_preimage htest.nullMeasurableSet, Set.preimage_inter, pull, he, pull]
+
+end
+end BLMS.Joining
+
+namespace BLMS.Joining
+open Filter Finset MeasureTheory Topology Endpoint Realisation
+open scoped Classical
+noncomputable section
+
+/-- Group the off-diagonal tests by their common speed. The speed is
+b L! f/d, and each such speed contributes exactly one clopen set,
+obtained by intersecting all observations of the corresponding ratio. -/
+theorem group_ratios (A : Set ℕ) (L b t : ℕ) (hb : 0 < b) (K : ℕ → Sample) :
+    let a := b*L.factorial
+    ∃ (S : Finset ℕ) (U : ℕ → Set Symbolic) (E : ℕ → ℕ → Set Symbolic)
+      (c : ℕ → ℕ → ℕ),
+      S.card ≤ L*L ∧ (∀ v ∈ S, a < v) ∧ (∀ v, IsClopen (U v)) ∧
+      (∀ f d, 0 < d → d < f → f ≤ L → d*c f d = a*(f-d)) ∧
+      (∀ f d, 0 < d → d ≤ f → f ≤ L → IsClopen (E f d)) ∧
+      (∀ f d, 0 < d → d ≤ f → f ≤ L → ∀ n : ℕ, 0 < n →
+        symbolicShift^[n] (symbolicOrbit A 0) ∈ E f d → (K f d = true ↔ d*n + t ∈ A)) ∧
+      (∀ y : Space, array L b t y = K → y a ∈ Realisation.diag L E ∧ y ∈ cylinder S U) ∧
+      ∀ (n : ℕ) (y : Symbolic), y ∈ off L E symbolicShift c n ↔
+        ∀ v ∈ S, symbolicShift^[(v-a)*n] y ∈ U v := by
+  intro a
+  let D := (Icc 1 L ×ˢ Icc 1 L).filter (fun z => z.2 < z.1)
+  let speed (z : ℕ × ℕ) := b*z.1*(L.factorial/z.2)
+  let S := D.image speed
+  let E (f d : ℕ) : Set Symbolic := {x | x.1 (0,d,t) = K f d}
+  let c (f d : ℕ) := speed (f,d) - a
+  let fiber (v : ℕ) := D.filter (fun z => speed z = v)
+  let U (v : ℕ) := ⋂ z ∈ fiber v, E z.1 z.2
+  have hmem (f d : ℕ) : (f,d) ∈ D ↔ 0 < d ∧ d < f ∧ f ≤ L := by
+    simp only [D,mem_filter,mem_product,mem_Icc]
+    omega
+  have ha : 0 < a := Nat.mul_pos hb (Nat.factorial_pos L)
+  have hs (f d : ℕ) (hd : 0 < d) (hdL : d ≤ L) : d * speed (f,d) = a*f := by
+    have hdiv := Nat.dvd_factorial hd hdL
+    change d * (b*f*(L.factorial/d)) = b * L.factorial * f
+    rw [mul_left_comm d, Nat.mul_div_cancel' hdiv]
+    ring
+  have hE (f d : ℕ) : IsClopen (E f d) :=
+    (isClopen_discrete {K f d}).preimage (f := fun x : Symbolic => x.1 (0,d,t)) (by fun_prop)
+  have hU (v : ℕ) : IsClopen (U v) :=
+    ⟨isClosed_biInter fun _ _ => (hE _ _).isClosed,
+      isOpen_biInter_finset fun _ _ => (hE _ _).isOpen⟩
+  have hsize : S.card ≤ L*L := by
+    refine card_image_le.trans ((card_filter_le _ _).trans ?_)
+    simp [Nat.card_Icc]
+  refine ⟨S,U,E,c,hsize,?_,hU,?_,fun _ _ _ _ _ => hE _ _,?_,?_,?_⟩
+  · intro v hv
+    obtain ⟨⟨f,d⟩,hz,rfl⟩ := mem_image.mp hv
+    obtain ⟨hd,hdf,hf⟩ := (hmem f d).mp hz
+    apply (Nat.mul_lt_mul_left hd).mp
+    rw [hs f d hd (hdf.le.trans hf),mul_comm d]
+    exact Nat.mul_lt_mul_of_pos_left hdf ha
+  · intro f d hd hdf hf
+    unfold c
+    rw [Nat.mul_sub,hs f d hd (hdf.le.trans hf), Nat.mul_sub a, mul_comm d]
+  · intro f d _ _ _ n _ hy
+    rw [orbit_iterate,zero_add] at hy
+    change (symbolicOrbit A n).1 (0,d,t) = K f d at hy
+    have he : ((d:ℤ)*n+t).toNat = d*n+t := by
+      rw [← Int.natCast_mul, ← Int.natCast_add, Int.toNat_natCast]
+    rw [← hy]
+    simp [symbolicOrbit,he]
+  · intro y hy
+    have read (f d : ℕ) (hd : 0 < d) (hdf : d ≤ f) (hf : f ≤ L) :
+        y (speed (f,d)) ∈ E f d := by
+      have hh := congrFun (congrFun hy f) d
+      change (y (b*f*(L.factorial/d))).1 (0,d,t) = K f d
+      simpa only [array,ite_eq_left hf,row,ite_eq_left (And.intro hd (hdf.trans hf))] using hh
+    constructor
+    · refine Set.mem_iInter₂.mpr fun f hf => ?_
+      obtain ⟨hp,hl⟩ := mem_Icc.mp hf
+      have h0 : speed (f,f) = a := Nat.mul_left_cancel hp
+        ((hs f f hp hl).trans (mul_comm _ _))
+      rw [← h0]
+      exact read f f hp le_rfl hl
+    · intro v _
+      refine Set.mem_iInter₂.mpr ?_
+      rintro ⟨f,d⟩ hz
+      obtain ⟨hd,hdf,hf⟩ := (hmem f d).mp (mem_filter.mp hz).1
+      rw [← (mem_filter.mp hz).2]
+      exact read f d hd hdf.le hf
+  · intro n y
+    constructor
+    · intro hy v _
+      refine Set.mem_iInter₂.mpr ?_
+      rintro ⟨f,d⟩ hz
+      obtain ⟨hd,hdf,hf⟩ := (hmem f d).mp (mem_filter.mp hz).1
+      rw [← (mem_filter.mp hz).2]
+      exact Set.mem_iInter₂.mp (Set.mem_iInter₂.mp hy f
+        (mem_Icc.mpr ⟨hd.trans hdf,hf⟩)) d (mem_Ico.mpr ⟨hd,hdf⟩)
+    · intro hy
+      refine Set.mem_iInter₂.mpr fun f hf => Set.mem_iInter₂.mpr fun d hd => ?_
+      obtain ⟨hp,hdf⟩ := mem_Ico.mp hd
+      have hz := (hmem f d).mpr ⟨hp,hdf,(mem_Icc.mp hf).2⟩
+      exact Set.mem_iInter₂.mp (hy _ (mem_image_of_mem speed hz)) (f,d)
+        (mem_filter.mpr ⟨hz,rfl⟩)
+
+end
+end BLMS.Joining
+
+
+/-!
+# From comparisons on finite cylinders to a single infinite set
+
+For a set S of off-diagonal powers, restrict the joining to the
+requested cylinder and project to the diagonal power a. This is the
+finite measure used for the inductive construction.
+-/
+
+namespace BLMS.Joining
+open Filter Finset MeasureTheory Topology Endpoint Realisation
+open scoped Classical
+noncomputable section
+
+def anchor (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (U : ℕ → Set Symbolic) : Measure Symbolic :=
+  ((J : Measure Space).restrict (cylinder S U)).map (fun y => y a)
+
+instance (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (U : ℕ → Set Symbolic) : IsFiniteMeasure (anchor J a S U) := by
+  unfold anchor
+  infer_instance
+
+def shifted (a : ℕ) (S : Finset ℕ) (U : ℕ → Set Symbolic) (n : ℕ) : Set Symbolic :=
+  {z | ∀ v ∈ S, symbolicShift^[(v-a)*n] z ∈ U v}
+
+def observed (A : Set ℕ) (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (U : ℕ → Set Symbolic) (F : Set Symbolic) (l r : ℕ → ℕ) (N : ℕ) : ℝ :=
+  mean (Ioc (l N) (r N)) (anchor J a S U)
+    (fun n => symbolicShift^[a*n] (symbolicOrbit A 0)) (shifted a S U) F
+
+def corr (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (U : ℕ → Set Symbolic) (F : Set Symbolic) (l r : ℕ → ℕ) (N : ℕ) : ℝ :=
+  let W := fun v => if v = a then F else U v
+  let u := fun v => if v = a then a else v-a
+  (∑ n ∈ Ioc (l N) (r N), (J : Measure Space).real
+    (cylinder (insert a S) W ∩ cylinder (insert a S) (returned u W n))) /
+      ((Ioc (l N) (r N)).card : ℝ)
+
+def Tests (A : Set ℕ) (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (U : ℕ → Set Symbolic) : Prop :=
+  ∃ l r : ℕ → ℕ, Tendsto (fun N => r N - l N) atTop atTop ∧
+    ∀ F : Set Symbolic, IsClopen F → 0 < anchor J a S U F →
+      ∃ ε : ℝ, 0 < ε ∧ ∀ᶠ N in atTop, ε ≤ observed A J a S U F l r N
+
+
+theorem tests_of_corr {A : Set ℕ} {J : ProbabilityMeasure Space} {a : ℕ}
+    {S : Finset ℕ} {U : ℕ → Set Symbolic} {l r : ℕ → ℕ}
+    (hJ : MeasurePreserving shift (J : Measure Space) J)
+    (ha : 0 < a) (hS : ∀ v ∈ S, a < v) (hU : ∀ v, IsClopen (U v))
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (h : ∀ F : Set Symbolic, IsClopen F → Tendsto (fun N =>
+      observed A J a S U F l r N - corr J a S U F l r N) atTop (𝓝 0)) :
+    Tests A J a S U := by
+  refine ⟨l,r,hlen,?_⟩
+  intro F hF hp
+  let W := fun v => if v = a then F else U v
+  let u := fun v => if v = a then a else v-a
+  have hW : ∀ v, IsClopen (W v) := by
+    intro v
+    unfold W
+    split
+    · exact hF
+    · exact hU _
+  have hS' (v) (hv : v ∈ insert a S) : 0 < v := by
+    rcases mem_insert.mp hv with rfl|hv
+    · exact ha
+    · exact ha.trans (hS v hv)
+  have hu (v) (hv : v ∈ insert a S) : 0 < u v := by
+    unfold u
+    split
+    · exact ha
+    · rename_i hv'
+      exact Nat.sub_pos_of_lt (hS _ (mem_of_mem_insert_of_ne hv hv'))
+  have hp' : 0 < (J : Measure Space) (cylinder (insert a S) W) := by
+    have hm := hF.isClosed.measurableSet
+    rw [anchor, Measure.map_apply (measurable_pi_apply a) hm,
+      Measure.restrict_apply (hm.preimage (measurable_pi_apply a))] at hp
+    refine hp.trans_le (measure_mono ?_)
+    rintro y ⟨hy,hz⟩ v hv
+    rcases mem_insert.mp hv with rfl|hv
+    · simpa [W] using (show y v ∈ F from hy)
+    · simpa [W,(hS _ hv).ne'] using hz v hv
+  obtain ⟨ε,hε,hh⟩ := cylinder_recurrence J hJ _ hS' u hu W hW hp' l r hlen
+  change ∀ᶠ N in atTop, ε ≤ corr J a S U F l r N at hh
+  refine ⟨ε/2,half_pos hε,?_⟩
+  filter_upwards [hh,(h F hF).eventually (lt_mem_nhds (show -(ε/2) < 0 by linarith))] with N hN hn
+  linarith
+
+/-- A product correlation model for one observed average. The powers
+preserving the law and the powers used in the return need not agree. -/
+def ProductModel (l r : ℕ → ℕ) (D : ℕ → ℝ) : Prop :=
+  ∃ (Z : Type) (_ : MeasurableSpace Z) (k : ℕ) (T : Z → Z)
+    (u v : Fin k → ℕ) (ξ : Measure (Fin k → Z)) (g : Fin k → Z → ℝ),
+    Measurable T ∧ (∀ i, 0 < u i) ∧ (∀ i, 0 < v i) ∧
+    IsProbabilityMeasure ξ ∧ MeasurePreserving (step T v) ξ ξ ∧
+    (∀ i, Measurable (g i)) ∧ (∀ i z, 0 ≤ g i z) ∧ (∀ i z, g i z ≤ 1) ∧
+    (0 < ∫ z, ∏ i, g i (z i) ∂ξ) ∧
+    Tendsto (fun N => D N -
+      (∑ n ∈ Ioc (l N) (r N), ∫ z, (∏ i, g i (z i)) *
+        (∏ i, g i ((step T u)^[n] z i)) ∂ξ) / ((Ioc (l N) (r N)).card : ℝ))
+      atTop (𝓝 0)
+
+theorem ProductModel.positive {l r : ℕ → ℕ} {D : ℕ → ℝ} (h : ProductModel l r D)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop) :
+    ∃ ε : ℝ, 0 < ε ∧ ∀ᶠ N in atTop, ε ≤ D N := by
+  obtain ⟨Z,m,k,T,u,v,ξ,g,hm,hu,hv,hξ,hi,hg,h0,h1,hp,ht⟩ := h
+  obtain ⟨ε,hε,h⟩ := weighted_product_recurrence T hm u v hu hv ξ hi l r hlen g hg h0 h1 hp
+  refine ⟨ε/2,half_pos hε,?_⟩
+  filter_upwards [h,ht.eventually (lt_mem_nhds (show -(ε/2) < 0 by linarith))] with N hN hn
+  linarith
+
+theorem tests_of_product {A : Set ℕ} {J : ProbabilityMeasure Space} {a : ℕ}
+    {S : Finset ℕ} {U : ℕ → Set Symbolic} {l r : ℕ → ℕ}
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (h : ∀ F : Set Symbolic, IsClopen F → 0 < anchor J a S U F →
+      ProductModel l r (observed A J a S U F l r)) : Tests A J a S U :=
+  ⟨l,r,hlen,fun F hF hp => (h F hF hp).positive hlen⟩
+
+private theorem positive_fibre (J : ProbabilityMeasure Space) (L b t : ℕ) :
+    ∀ᵐ y ∂(J : Measure Space), 0 < (J : Measure Space) {z | array L b t z = array L b t y} := by
+  let : Fintype (Set.range (array L b t)) := (array_finite L b t).fintype
+  have h : ∀ᵐ y ∂(J : Measure Space), ∀ k : Set.range (array L b t),
+      array L b t y = k.val → 0 < (J : Measure Space) {z | array L b t z = k.val} := by
+    apply ae_all_iff.mpr
+    intro k
+    by_cases hp : 0 < (J : Measure Space) {z | array L b t z = k.val}
+    · exact .of_forall fun _ _ => hp
+    · apply ae_iff.mpr
+      refine measure_mono_null ?_ (nonpos_iff_eq_zero.mp (not_lt.mp hp))
+      intro z hz
+      exact of_not_not fun h => hz fun he => (h he).elim
+  exact h.mono fun y hy => hy ⟨_,y,rfl⟩ rfl
+
+/-- The tests are imposed on finite sets of powers strictly above a.
+No test is required at zero speed. -/
+theorem returns_of_tests (A : Set ℕ) (J : ProbabilityMeasure Space) (L b t : ℕ)
+    (hb : 0 < b)
+    (h : ∀ (S : Finset ℕ) (U : ℕ → Set Symbolic),
+      S.card ≤ L*L → (∀ v ∈ S, b*L.factorial < v) → (∀ v, IsClopen (U v)) →
+        Tests A J (b*L.factorial) S U) :
+    ∀ᵐ y ∂(J : Measure Space), Nonempty (ReturnData A L t (array L b t y)) := by
+  filter_upwards [positive_fibre J L b t] with y hy
+  let a := b * L.factorial
+  obtain ⟨S,U,E,c,hsize,hS,hU,hc,hE,hr,hm,ho⟩ := group_ratios A L b t hb (array L b t y)
+  obtain ⟨l,r,hlen,ht⟩ := h S U hsize hS hU
+  have hd : IsClopen (Realisation.diag L E) := by
+    have h' (f) (hf : f ∈ Icc 1 L) := hE f f (mem_Icc.mp hf).1 le_rfl (mem_Icc.mp hf).2
+    exact ⟨isClosed_biInter (fun i hi => (h' i hi).isClosed),
+      isOpen_biInter_finset (fun i hi => (h' i hi).isOpen)⟩
+  have hp : 0 < anchor J a S U (Realisation.diag L E) := by
+    have hd' := hd.isClosed.measurableSet
+    rw [anchor, Measure.map_apply (measurable_pi_apply a) hd',
+      Measure.restrict_apply (hd'.preimage (measurable_pi_apply a))]
+    exact hy.trans_le (measure_mono fun z hz => hm z hz)
+  have he : off L E symbolicShift c = shifted a S U :=
+    funext fun n => Set.ext (ho n)
+  refine ⟨@ReturnData.mk _ _ _ _ Symbolic _ _ (anchor J a S U) _ symbolicShift
+    symbolicShift.continuous (symbolicOrbit A 0) a (Nat.mul_pos hb (Nat.factorial_pos L))
+    c hc E hE hr hp (fun N => Ioc (l N) (r N)) ?_ ?_⟩
+  · simpa only [Nat.card_Ioc] using hlen
+  · intro F hF hpos
+    rw [he]
+    refine ⟨observed A J a S U F l r,?_,ht F hF hpos⟩
+    simp [observed]
+
+/-- An analytic sufficient condition on a joining, stated without
+ReturnData. In the factor argument the weights are conditional
+probabilities. Establishing this condition in general is open here. -/
+def HasModels (A : Set ℕ) (J : ProbabilityMeasure Space) (a B : ℕ) : Prop :=
+  ∀ (S : Finset ℕ) (U : ℕ → Set Symbolic), S.card ≤ B → (∀ v ∈ S, a < v) →
+    (∀ v, IsClopen (U v)) → ∃ l r : ℕ → ℕ,
+      Tendsto (fun N => r N - l N) atTop atTop ∧
+      ∀ F : Set Symbolic, IsClopen F → 0 < anchor J a S U F →
+        ProductModel l r (observed A J a S U F l r)
+
+theorem joining_of_models
+    (h : ∀ (A : Set ℕ) (μ : ProbabilityMeasure Symbolic),
+      Ergodic symbolicShift (μ : Measure Symbolic) →
+      (∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+        z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) →
+      ∀ L : ℕ, 0 < L → ∃ J : ProbabilityMeasure Space, Marginals J μ ∧
+        MeasurePreserving shift (J : Measure Space) J ∧
+        ∀ b : ℕ, 0 < b → HasModels A J (b*L.factorial) (L*L)) : JoiningHyp := by
+  intro A μ he hs L hL
+  obtain ⟨J,hm,hi,hc⟩ := h A μ he hs L hL
+  refine ⟨J,hm,hi,?_⟩
+  intro b hb t
+  apply returns_of_tests A J L b t hb
+  intro S U hsize hS hU
+  obtain ⟨l,r,hlen,hp⟩ := hc b hb S U hsize hS hU
+  exact tests_of_product hlen hp
+
+end
+end BLMS.Joining
+
+
+/-!
+# Existence of Banach logarithmic density
+
+Split an interval of ratio R^k into k intervals of ratio R. The common
+endpoints have nonnegative weight, so counting them twice gives an upper
+bound. For a general ratio X, rounding up to the next power of R costs
+at most one further interval. This identifies the limit with the infimum
+of the normalized suprema over all integral ratios R ≥ 2.
+-/
+
+namespace BLMS
+open Filter Topology Finset Endpoint
+open scoped Classical
+noncomputable section
+
+namespace LogDensity
+
+private lemma nonneg (A : Set ℕ) (l r : ℕ) : 0 ≤ blockMass A l r := by
+  apply sum_nonneg
+  intro n _
+  split <;> positivity
+
+private lemma right_mono (A : Set ℕ) {l r s : ℕ} (h : r ≤ s) :
+    blockMass A l r ≤ blockMass A l s := by
+  apply sum_le_sum_of_subset_of_nonneg (Icc_subset_Icc_right h)
+  intro n _ _
+  split <;> positivity
+
+private lemma split_interval (A : Set ℕ) {l m r : ℕ} (hl : l ≤ m) (hr : m ≤ r) :
+    blockMass A l r ≤ blockMass A l m + blockMass A m r := by
+  have he : Icc l m ∪ Icc m r = Icc l r := by
+    ext i; simp only [mem_union,mem_Icc]; omega
+  unfold blockMass
+  rw [← sum_union_inter,he]
+  exact le_add_of_nonneg_right (sum_nonneg fun _ _ => by split <;> positivity)
+
+private lemma log_pos {R : ℕ} (hR : 1 < R) : 0 < Real.log R :=
+  Real.log_pos (by exact_mod_cast hR)
+
+private lemma upper (A : Set ℕ) {M R : ℕ} (hM : 0 < M) (hR : 1 < R) :
+    blockMass A M (M*R) / Real.log R ≤ 1 + 1 / Real.log R := by
+  have h := (log_bounds hM (Nat.le_mul_of_pos_right M hR.le)).2
+  rw [Nat.cast_mul,Real.log_mul (by positivity) (by positivity)] at h
+  apply (div_le_iff₀ (log_pos hR)).mpr
+  rw [add_mul,div_mul_cancel₀ _ (log_pos hR).ne']
+  refine le_trans (b := ∑ n ∈ Icc M (M*R), (n:ℝ)⁻¹) ?_ (by linarith)
+  apply sum_le_sum
+  intro n _
+  split
+  · exact le_rfl
+  · positivity
+
+lemma windows_upper (A : Set ℕ) {R : ℕ} (hR : 1 < R) :
+    windows A R ≤ 1 + 1 / Real.log R :=
+  ciSup_le fun M => upper A (Nat.succ_pos M) hR
+
+lemma interval_le (A : Set ℕ) {M R : ℕ} (hM : 0 < M) (hR : 1 < R) :
+    blockMass A M (M*R) ≤ windows A R * Real.log R := by
+  have hb : BddAbove (Set.range (fun m : ℕ =>
+      blockMass A (m+1) ((m+1)*R) / Real.log R)) :=
+    ⟨1+1 / Real.log R, by
+      rintro _ ⟨m,rfl⟩
+      exact upper A (Nat.succ_pos m) hR⟩
+  have h := le_ciSup hb (M-1)
+  simp only [Nat.sub_add_cancel (show 1 ≤ M from hM)] at h
+  exact (div_le_iff₀ (log_pos hR)).mp h
+
+lemma windows_nonneg (A : Set ℕ) {R : ℕ} (hR : 1 < R) : 0 ≤ windows A R := by
+  have h := (nonneg A _ _).trans (interval_le A (M := 1) (by decide) hR)
+  exact nonneg_of_mul_nonneg_left h (log_pos hR)
+
+
+/-- Subadditivity of the unnormalized suprema under multiplication of ratios. -/
+lemma subadditive (A : Set ℕ) {R S : ℕ} (hR : 1 < R) (hS : 1 < S) :
+    windows A (R*S) * Real.log (R*S:ℕ) ≤
+      windows A R * Real.log R + windows A S * Real.log S := by
+  have hp : 0 < Real.log (R*S:ℕ) :=
+    log_pos (hR.trans_le (Nat.le_mul_of_pos_right R hS.le))
+  apply (le_div_iff₀ hp).mp
+  refine ciSup_le fun m => ?_
+  apply div_le_div_of_nonneg_right _ hp.le
+  have hm : 0 < m+1 := Nat.succ_pos _
+  have hmr : 0 < (m+1)*R := Nat.mul_pos hm hR.le
+  rw [← mul_assoc]
+  exact (split_interval A (Nat.le_mul_of_pos_right _ hR.le)
+    (Nat.le_mul_of_pos_right _ hS.le)).trans
+    (add_le_add (interval_le A hm hR) (interval_le A hmr hS))
+
+private lemma powers (A : Set ℕ) {M R : ℕ} (hM : 0 < M) (hR : 1 < R) (k : ℕ) :
+    blockMass A M (M*R^(k+1)) ≤ windows A R * (((k:ℝ)+1)*Real.log R) := by
+  induction k with
+  | zero => simpa using interval_le A hM hR
+  | succ k ih =>
+    let c := M * R^(k+1)
+    have hm : M ≤ c := Nat.le_mul_of_pos_right _ (Nat.pow_pos hR.le)
+    have hc : 0 < c := hM.trans_le hm
+    have hr : c ≤ c*R := Nat.le_mul_of_pos_right _ hR.le
+    rw [pow_succ R (k+1), ← mul_assoc]
+    refine ((split_interval A hm hr).trans (add_le_add ih (interval_le A hc hR))).trans ?_
+    push_cast
+    exact le_of_eq (by ring)
+
+/-- Uniform comparison of two window ratios. -/
+lemma compare (A : Set ℕ) {R X : ℕ} (hR : 1 < R) (hX : 1 < X) :
+    windows A X ≤ windows A R + (windows A R * Real.log R) / Real.log X := by
+  let k := Nat.log R X
+  have hx : X ≤ R^(k+1) := (Nat.lt_pow_succ_log_self hR X).le
+  have hsmall : R^k ≤ X := Nat.pow_log_le_self R (by omega)
+  have hl : (k:ℝ) * Real.log R ≤ Real.log X := by
+    rw [← Real.log_pow, ← Nat.cast_pow]
+    exact Real.log_le_log (by positivity) (by exact_mod_cast hsmall)
+  refine ciSup_le fun m => ?_
+  apply (div_le_iff₀ (log_pos hX)).mpr
+  rw [add_mul _ _ (Real.log X),div_mul_cancel₀ _ (log_pos hX).ne', ← mul_add]
+  exact (right_mono A (Nat.mul_le_mul_left (m+1) hx)).trans
+    ((powers A (Nat.succ_pos m) hR k).trans
+      (mul_le_mul_of_nonneg_left (by linarith) (windows_nonneg A hR)))
+
+private lemma log_growth : Tendsto (fun R : ℕ => Real.log R) atTop atTop :=
+  Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+
+end LogDensity
+
+/-- Banach logarithmic density, with the supremum taken over all positive
+integer starting points and the infimum over integral ratios ≥ 2. -/
+def banachLogDensity (A : Set ℕ) : ℝ :=
+  sInf (windows A '' Set.Ici 2)
+
+
+theorem banachLogDensity_le (A : Set ℕ) {R : ℕ} (hR : 1 < R) :
+    banachLogDensity A ≤ windows A R := by
+  refine csInf_le ⟨0,?_⟩ ⟨R,hR,rfl⟩
+  rintro _ ⟨x,hx,rfl⟩
+  exact LogDensity.windows_nonneg A hx
+
+/-- The defining limit exists for every set of natural numbers. -/
+theorem hasDensity_banachLogDensity (A : Set ℕ) : HasDensity A (banachLogDensity A) := by
+  apply tendsto_order.mpr
+  constructor
+  · intro b hb
+    filter_upwards [eventually_ge_atTop 2] with R hR
+    exact hb.trans_le (banachLogDensity_le A hR)
+  · intro b hb
+    have hs : (windows A '' Set.Ici 2).Nonempty := ⟨windows A 2,2,Set.mem_Ici.mpr le_rfl,rfl⟩
+    obtain ⟨_,⟨R,hR,rfl⟩,hr⟩ := exists_lt_of_csInf_lt hs hb
+    have ht : Tendsto (fun X : ℕ => windows A R * Real.log R / Real.log X) atTop (𝓝 0) :=
+      tendsto_const_nhds.div_atTop LogDensity.log_growth
+    have hh := ht.const_add (windows A R)
+    rw [add_zero] at hh
+    filter_upwards [eventually_ge_atTop 2, hh.eventually_lt_const hr] with X hX h
+    exact (LogDensity.compare A hR hX).trans_lt h
+
+theorem HasDensity.eq_banachLogDensity {A : Set ℕ} {δ : ℝ} (h : HasDensity A δ) :
+    δ = banachLogDensity A := tendsto_nhds_unique h (hasDensity_banachLogDensity A)
+
+theorem HasDensity.bounds {A : Set ℕ} {δ : ℝ} (h : HasDensity A δ) :
+    0 ≤ δ ∧ δ ≤ 1 := by
+  constructor
+  · exact ge_of_tendsto h ((eventually_ge_atTop 2).mono fun _ hR =>
+      LogDensity.windows_nonneg A hR)
+  · have ht : Tendsto (fun R : ℕ => 1 / Real.log R) atTop (𝓝 0) :=
+      tendsto_const_nhds.div_atTop LogDensity.log_growth
+    have hu := ht.const_add 1
+    rw [add_zero] at hu
+    exact le_of_tendsto_of_tendsto h hu ((eventually_ge_atTop 2).mono fun _ hR =>
+      LogDensity.windows_upper A hR)
+
+theorem banachLogDensity_bounds (A : Set ℕ) :
+    0 ≤ banachLogDensity A ∧ banachLogDensity A ≤ 1 :=
+  (hasDensity_banachLogDensity A).bounds
+
+theorem exists_density (A : Set ℕ) : ∃ δ : ℝ, HasDensity A δ ∧ 0 ≤ δ ∧ δ ≤ 1 :=
+  ⟨banachLogDensity A, hasDensity_banachLogDensity A, banachLogDensity_bounds A⟩
+
+
+end
+end BLMS
+
+
+/-!
+# A change of variables for a uniquely ergodic action
+
+We use two empirical measures, on a rectangle and on its image under
+(n,j) ↦ (n+j,j). Along any subsequence of rectangles with both side
+lengths tending to infinity, the first limit is invariant under S and T,
+and the second under S and S ∘ T. Injectivity of S gives T-invariance
+of the second. Both are supported on the original orbit closure.
+-/
+namespace BLMS.Shear
+open Filter Finset MeasureTheory Topology
+open scoped Classical ENNReal
+noncomputable section
+
+def box (a b J : ℕ) (φ : ℕ → ℕ → ℝ) : ℝ :=
+  (∑ n ∈ Ioc a b, ∑ j ∈ range J, φ n j) / ((b-a : ℕ) * (J:ℝ))
+
+variable {X : Type*} [TopologicalSpace X] [MeasurableSpace X] [BorelSpace X]
+    [CompactSpace X] [SecondCountableTopology X] [TopologicalSpace.MetrizableSpace X]
+
+def sample (z : ℕ → ℕ → X) {a b J : ℕ} (h : a < b) (hj : 0 < J) :
+    ProbabilityMeasure X :=
+  ⟨∑ p ∈ Ioc a b ×ˢ range J,
+    ENNReal.ofReal (((b-a : ℕ) * (J:ℝ))⁻¹) • Measure.dirac (z p.1 p.2), by
+    have hab : 0 < b-a := by omega
+    constructor
+    rw [sum_apply]
+    simp only [smul_apply,smul_eq_mul,measure_univ,mul_one]
+    rw [← ENNReal.ofReal_sum_of_nonneg (by intros; positivity), sum_const,
+      card_product, Nat.card_Ioc, card_range, nsmul_eq_mul, Nat.cast_mul,
+      mul_inv_cancel₀ (by positivity), ENNReal.ofReal_one]⟩
+
+omit [CompactSpace X] in
+lemma sample_integral (z : ℕ → ℕ → X) {a b J : ℕ} (h : a < b) (hj : 0 < J)
+    (f : X → ℝ) :
+    (∫ y, f y ∂(sample z h hj : Measure X)) = box a b J (fun n j => f (z n j)) := by
+  unfold sample box
+  rw [ProbabilityMeasure.coe_mk, integral_finsetSum_measure, sum_product, sum_div]
+  · refine sum_congr rfl fun n _ => ?_
+    rw [sum_div]
+    refine sum_congr rfl fun j _ => ?_
+    rw [integral_smul_measure, integral_dirac, ENNReal.toReal_ofReal (by positivity),
+      smul_eq_mul, div_eq_mul_inv, mul_comm]
+  · intro p _
+    exact (integrable_dirac (by simp)).smul_measure ENNReal.ofReal_ne_top
+
+private lemma first_boundary {a b J : ℕ} (h : a < b) (hj : 0 < J)
+    (φ : ℕ → ℕ → ℝ) {C : ℝ} (hc : ∀ i j, |φ i j| ≤ C) :
+    |box a b J (fun n j => φ (n+1) j) - box a b J φ| ≤ 2*C/(b-a : ℕ) := by
+  have hp : (0:ℝ) < (b-a : ℕ) := by exact_mod_cast (show 0 < b-a by omega)
+  have e : (∑ n ∈ Ioc a b, ∑ j ∈ range J, φ (n+1) j) -
+      (∑ n ∈ Ioc a b, ∑ j ∈ range J, φ n j) =
+      ∑ j ∈ range J, (φ (b+1) j - φ (a+1) j) := by
+    rw [← sum_sub_distrib, ← Icc_add_one_left_eq_Ioc, sum_Icc_sub (show a+1 ≤ b from h)
+      (fun n => ∑ j ∈ range J, φ n j), sum_sub_distrib]
+  have hden : (0:ℝ) < ((b-a:ℕ) * (J:ℝ)) := mul_pos hp (by positivity)
+  unfold box
+  rw [div_sub_div_same, e, abs_div, abs_of_pos hden, div_le_div_iff₀ hden hp]
+  have hs := (abs_sum_le_sum_abs _ (range J)).trans
+    (sum_le_card_nsmul (range J) (fun j => |φ (b+1) j - φ (a+1) j|) (2*C)
+      (fun j _ => (abs_sub _ _).trans (by linarith only [hc (b+1) j,hc (a+1) j])))
+  rw [card_range,nsmul_eq_mul] at hs
+  exact (mul_le_mul_of_nonneg_right hs hp.le).trans_eq (by ring)
+
+private lemma second_boundary {a b J : ℕ} (h : a < b) (hj : 0 < J)
+    (φ : ℕ → ℕ → ℝ) {C : ℝ} (hc : ∀ i j, |φ i j| ≤ C) :
+    |box a b J (fun n j => φ n (j+1)) - box a b J φ| ≤ 2*C/J := by
+  have hp : (0:ℝ) < (b-a : ℕ) := by exact_mod_cast (show 0 < b-a by omega)
+  have e : (∑ n ∈ Ioc a b, ∑ j ∈ range J, φ n (j+1)) -
+      (∑ n ∈ Ioc a b, ∑ j ∈ range J, φ n j) =
+      ∑ n ∈ Ioc a b, (φ n J - φ n 0) := by
+    rw [← sum_sub_distrib]
+    refine sum_congr rfl fun n _ => ?_
+    rw [← sum_sub_distrib, sum_range_sub]
+  have hden : (0:ℝ) < ((b-a:ℕ) * (J:ℝ)) := mul_pos hp (by positivity)
+  unfold box
+  rw [div_sub_div_same, e, abs_div, abs_of_pos hden, div_le_div_iff₀
+    hden (by positivity)]
+  have hs := (abs_sum_le_sum_abs _ (Ioc a b)).trans
+    (sum_le_card_nsmul (Ioc a b) (fun n => |φ n J - φ n 0|) (2*C)
+      (fun n _ => (abs_sub _ _).trans (by linarith only [hc n J,hc n 0])))
+  rw [Nat.card_Ioc,nsmul_eq_mul] at hs
+  exact (mul_le_mul_of_nonneg_right hs (Nat.cast_nonneg J)).trans_eq (by ring)
+
+omit [CompactSpace X] in
+lemma supported {a b J : ℕ → ℕ} (h : ∀ i, a i < b i) (hj : ∀ i, 0 < J i)
+    {z : ℕ → ℕ → X} {μ : ProbabilityMeasure X}
+    (hc : Tendsto (fun i => sample z (h i) (hj i)) atTop (𝓝 μ))
+    {C : Set X} (hC : IsClosed C) (hz : ∀ n j, z n j ∈ C) :
+    (μ : Measure X) Cᶜ = 0 := by
+  have ht := ProbabilityMeasure.le_liminf_measure_open_of_tendsto hc hC.isOpen_compl
+  have hz' (i : ℕ) : (sample z (h i) (hj i) : Measure X) Cᶜ = 0 := by
+    unfold sample
+    simp only [ProbabilityMeasure.coe_mk, sum_apply, smul_apply, smul_eq_mul]
+    apply sum_eq_zero
+    intro p _
+    have hnm : z p.1 p.2 ∉ Cᶜ := fun he => he (hz _ _)
+    rw [Measure.dirac_apply,Set.indicator_of_notMem hnm,mul_zero]
+  simp only [hz',liminf_const] at ht
+  exact le_antisymm ht bot_le
+
+omit [CompactSpace X] in
+private lemma invariant {a b J : ℕ → ℕ} (h : ∀ i, a i < b i) (hj : ∀ i, 0 < J i)
+    {z : ℕ → ℕ → X} {μ : ProbabilityMeasure X}
+    (hc : Tendsto (fun i => sample z (h i) (hj i)) atTop (𝓝 μ))
+    {U : X → X} (hu : Continuous U) {L : ℕ → ℕ} (hL : Tendsto L atTop atTop)
+    (hbd : ∀ (f : BoundedContinuousFunction X ℝ) (i : ℕ),
+      |box (a i) (b i) (J i) (fun n j => f (U (z n j))) -
+       box (a i) (b i) (J i) (fun n j => f (z n j))| ≤ 2*‖f‖/L i) :
+    MeasurePreserving U (μ : Measure X) μ := by
+  let ν (i : ℕ) := sample z (h i) (hj i)
+  have h₁ : Tendsto (fun i => (ν i).map U) atTop (𝓝 (μ.map U)) :=
+    ((ProbabilityMeasure.continuous_map hu).tendsto μ).comp hc
+  have h₂ : Tendsto (fun i => (ν i).map U) atTop (𝓝 μ) := by
+    refine ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mpr ?_
+    intro f
+    have hf := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hc f
+    have hdiff : Tendsto (fun i => (∫ y, f y ∂((ν i).map U : Measure X)) -
+        ∫ y, f y ∂(ν i : Measure X)) atTop (𝓝 0) := by
+      rw [tendsto_iff_norm_sub_tendsto_zero]
+      have hlim : Tendsto (fun i => 2*‖f‖/L i) atTop (𝓝 0) :=
+        tendsto_const_nhds.div_atTop (tendsto_natCast_atTop_atTop.comp hL)
+      refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim
+        (fun _ => norm_nonneg _) ?_
+      intro i
+      simp only [sub_zero,Real.norm_eq_abs,ProbabilityMeasure.toMeasure_map]
+      rw [integral_map hu.measurable.aemeasurable f.continuous.aestronglyMeasurable]
+      unfold ν
+      rw [sample_integral,sample_integral]
+      exact hbd f i
+    simpa only [ν,sub_add_cancel,zero_add] using hdiff.add hf
+  refine ⟨hu.measurable, ?_⟩
+  rw [← ProbabilityMeasure.toMeasure_map, tendsto_nhds_unique h₁ h₂]
+
+omit [CompactSpace X] in
+lemma both {a b J : ℕ → ℕ} (h : ∀ i, a i < b i) (hj : ∀ i, 0 < J i)
+    (hlen : Tendsto (fun i => b i - a i) atTop atTop) (hj' : Tendsto J atTop atTop)
+    {z : ℕ → ℕ → X} {μ : ProbabilityMeasure X}
+    (hc : Tendsto (fun i => sample z (h i) (hj i)) atTop (𝓝 μ))
+    {S T : X → X} (hS : Continuous S) (hT : Continuous T)
+    (hs : ∀ n j, S (z n j) = z (n+1) j) (ht : ∀ n j, T (z n j) = z n (j+1)) :
+    MeasurePreserving S (μ : Measure X) μ ∧ MeasurePreserving T (μ : Measure X) μ := by
+  constructor
+  · refine invariant h hj hc hS hlen (fun f i => ?_)
+    simp only [hs]
+    exact first_boundary (h i) (hj i) (fun n j => f (z n j))
+      (fun n j => by simpa only [Real.norm_eq_abs] using f.norm_coe_le_norm (z n j))
+  · refine invariant h hj hc hT hj' (fun f i => ?_)
+    simp only [ht]
+    exact second_boundary (h i) (hj i) (fun n j => f (z n j))
+      (fun n j => by simpa only [Real.norm_eq_abs] using f.norm_coe_le_norm (z n j))
+
+/-- A persistent discrepancy between iterated limits is already visible
+on a sequence of rectangles tending to infinity in both directions. -/
+private lemma late_gap {a b : ℕ → ℕ}
+    (hlen : Tendsto (fun i => b i - a i) atTop atTop)
+    (F G : ℕ → ℕ → ℝ) {A B : ℕ → ℝ}
+    (hA : ∀ i, Tendsto (F i) atTop (𝓝 (A i))) (hB : ∀ i, Tendsto (G i) atTop (𝓝 (B i)))
+    (hbad : ¬ Tendsto (fun i => A i - B i) atTop (𝓝 0)) :
+    ∃ (ε : ℝ) (N J : ℕ → ℕ), 0 < ε ∧ (∀ i, a (N i) < b (N i)) ∧ (∀ i, 0 < J i) ∧
+      Tendsto (fun i => b (N i) - a (N i)) atTop atTop ∧ Tendsto J atTop atTop ∧
+      ∀ i, ε < |F (N i) (J i) - G (N i) (J i)| := by
+  rw [Metric.tendsto_atTop] at hbad
+  push Not at hbad
+  obtain ⟨ε,hε,hε'⟩ := hbad
+  obtain ⟨k,hk⟩ := eventually_atTop.1 (hlen.eventually (eventually_gt_atTop 0))
+  have ex (i : ℕ) : ∃ n j, i ≤ n ∧ a n < b n ∧ i < j ∧ ε/2 < |F n j - G n j| := by
+    obtain ⟨n,hn,he⟩ := hε' (max k i)
+    rw [Real.dist_eq,sub_zero] at he
+    have hn' : a n < b n := by
+      have hh : 0 < b n - a n := hk n ((le_max_left k i).trans hn)
+      omega
+    have h₁ := ((hA n).sub (hB n)).abs
+    obtain ⟨j,hj,hj'⟩ := ((eventually_gt_atTop i).and
+      (h₁.eventually (lt_mem_nhds (show ε/2 < |A n-B n| by linarith)))).exists
+    exact ⟨n,j,(le_max_right k i).trans hn,hn',hj,hj'⟩
+  choose N J hn hl hj he using ex
+  exact ⟨ε/2,N,J,by positivity,hl,fun i => (Nat.zero_le i).trans_lt (hj i),
+    hlen.comp (tendsto_atTop_mono hn tendsto_id),
+    tendsto_atTop_mono (fun i => (hj i).le) tendsto_id,he⟩
+
+theorem change_variables {S T : X → X} (hS : Continuous S) (hT : Continuous T)
+    (hcomm : Function.Commute S T) (hinj : Function.Injective S) (x : X)
+    (huniq : ∀ μ ν : ProbabilityMeasure X,
+      (μ : Measure X) (closure (Set.range (fun p : ℕ × ℕ => S^[p.1] (T^[p.2] x))))ᶜ = 0 →
+      (ν : Measure X) (closure (Set.range (fun p : ℕ × ℕ => S^[p.1] (T^[p.2] x))))ᶜ = 0 →
+      MeasurePreserving S (μ : Measure X) μ → MeasurePreserving T (μ : Measure X) μ →
+      MeasurePreserving S (ν : Measure X) ν → MeasurePreserving T (ν : Measure X) ν → μ = ν)
+    {f : X → ℝ} (hf : Continuous f) {a b : ℕ → ℕ}
+    (hlen : Tendsto (fun N => b N - a N) atTop atTop) {A B : ℕ → ℝ}
+    (hA : ∀ N, Tendsto (fun J => box (a N) (b N) J
+      (fun n j => f (S^[n] (T^[j] x)))) atTop (𝓝 (A N)))
+    (hB : ∀ N, Tendsto (fun J => box (a N) (b N) J
+      (fun n j => f (S^[n+j] (T^[j] x)))) atTop (𝓝 (B N))) :
+    Tendsto (fun N => A N - B N) atTop (𝓝 0) := by
+  let z (n j : ℕ) := S^[n] (T^[j] x)
+  let w (n j : ℕ) := S^[n+j] (T^[j] x)
+  by_contra hbad
+  obtain ⟨ε,N,J,hε,h,hj,hl,hj',hg⟩ := late_gap hlen
+    (fun i r => box (a i) (b i) r (fun n j => f (z n j)))
+    (fun i r => box (a i) (b i) r (fun n j => f (w n j))) hA hB hbad
+  obtain ⟨⟨μ,ν⟩,φ,hφ,ht⟩ := CompactSpace.tendsto_subseq
+    (fun i => (sample z (h i) (hj i), sample w (h i) (hj i)))
+  have hμ : Tendsto (fun i => sample z (h (φ i)) (hj (φ i))) atTop (𝓝 μ) := (continuous_fst.tendsto _).comp ht
+  have hν : Tendsto (fun i => sample w (h (φ i)) (hj (φ i))) atTop (𝓝 ν) := (continuous_snd.tendsto _).comp ht
+  have h₁ := hl.comp hφ.tendsto_atTop
+  have h₂ := hj'.comp hφ.tendsto_atTop
+  obtain ⟨hs,ht⟩ := both (fun i => h (φ i)) (fun i => hj (φ i)) h₁ h₂ hμ hS hT
+    (fun n j => (Function.iterate_succ_apply' S n _).symm)
+    (fun n j => by
+      unfold z
+      rw [Function.iterate_succ_apply' T j]
+      exact (hcomm.iterate_left n).symm _)
+  obtain ⟨hs',hst⟩ := both (fun i => h (φ i)) (fun i => hj (φ i)) h₁ h₂ hν hS (hS.comp hT)
+    (fun n j => by
+      unfold w
+      rw [show n+1+j = n+j+1 by omega, Function.iterate_succ_apply' S])
+    (fun n j => by
+      unfold w
+      rw [Function.comp_apply, ← Nat.add_assoc n j 1, Function.iterate_succ_apply' S,
+        Function.iterate_succ_apply' T j, (hcomm.iterate_left (n+j)).symm _])
+  have ht' : MeasurePreserving T (ν : Measure X) ν := by
+    refine ⟨hT.measurable,(hS.isClosedEmbedding hinj).measurableEmbedding.map_injective ?_⟩
+    rw [Measure.map_map hS.measurable hT.measurable,hst.map_eq,hs'.map_eq]
+  have e : μ = ν := huniq μ ν
+    (supported (fun i => h (φ i)) (fun i => hj (φ i)) hμ isClosed_closure
+      (fun n j => subset_closure ⟨(n,j),rfl⟩))
+    (supported (fun i => h (φ i)) (fun i => hj (φ i)) hν isClosed_closure
+      (fun n j => subset_closure ⟨(n+j,j),rfl⟩))
+    hs ht hs' ht'
+  subst ν
+  let F : BoundedContinuousFunction X ℝ := BoundedContinuousFunction.mkOfCompact ⟨f,hf⟩
+  have ha := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hμ F
+  have hb := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hν F
+  have hz := (ha.sub hb).abs
+  rw [sub_self,abs_zero] at hz
+  obtain ⟨i,hi⟩ := (hz.eventually (gt_mem_nhds hε)).exists
+  simp only [sample_integral] at hi
+  exact (hg (φ i)).not_ge hi.le
+
+end
+end BLMS.Shear
+
+
+/-!
+# The continuous change of variables in Proposition 2.1
+
+The first translation advances n, the second advances j. Their common
+orbit records the three arguments of the continuous test functions.
+Replacing n by n+j changes the last argument from the first orbit
+coordinate to the corresponding coordinate of the joining.
+-/
+
+namespace BLMS.ContinuousComparison
+open MeasureTheory Finset Filter Topology
+open scoped Classical
+noncomputable section
+
+variable {Z : Type*} {r : ℕ}
+
+/-- The anchor has speed a. All other speeds have the form a+cᵢ. -/
+def speeds (a : ℕ) (c : Fin r → ℕ) : Fin (r+1) → ℕ :=
+  Fin.cons a (fun i => a + c i)
+
+def orbit (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z) (j : ℕ) : Fin (r+1) → Z :=
+  fun i => S^[speeds a c i * j] z
+
+abbrev Space (Z : Type*) (r : ℕ) := Z × (Fin (r+1) → Z) × (Fin r → Z)
+
+def start (z : Z) : Space Z r := (z,fun _ => z,fun _ => z)
+
+def first (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (w : Space Z r) : Space Z r :=
+  (S^[a] w.1, w.2.1, fun i => S^[c i] (w.2.2 i))
+
+def second (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (w : Space Z r) : Space Z r :=
+  (w.1, fun i => S^[speeds a c i] (w.2.1 i), fun i => S^[a] (w.2.2 i))
+
+private lemma first_injective {S : Z → Z} (hs : Function.Injective S)
+    (a : ℕ) (c : Fin r → ℕ) : Function.Injective (first S a c) := by
+  rintro ⟨x,y,z⟩ ⟨x',y',z'⟩ h
+  simp only [first,Prod.mk.injEq] at h
+  exact Prod.ext (hs.iterate _ h.1) (Prod.ext h.2.1
+    (funext fun i => hs.iterate _ (congrFun h.2.2 i)))
+
+private lemma comm (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) :
+    Function.Commute (first S a c) (second S a c) :=
+  fun w => Prod.ext rfl (Prod.ext rfl
+    (funext fun i => (Function.Commute.refl S).iterate_iterate (c i) a (w.2.2 i)))
+
+private lemma iter_first (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (w : Space Z r) (n : ℕ) :
+    (first S a c)^[n] w = (S^[a*n] w.1, w.2.1, fun i => S^[c i*n] (w.2.2 i)) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Function.iterate_succ_apply',ih]
+    simp only [first,Function.iterate_mul,Function.iterate_succ_apply']
+
+private lemma iter_second (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z) (j : ℕ) :
+    (second S a c)^[j] (start z) = (z,orbit S a c z j,fun _ => S^[a*j] z) := by
+  unfold orbit
+  induction j with
+  | zero => simp [start]
+  | succ j ih =>
+    rw [Function.iterate_succ_apply',ih]
+    simp only [second,Function.iterate_mul,Function.iterate_succ_apply']
+
+private def test (G : (Fin (r+1) → Z) → ℝ) (h : Z → ℝ) (g : Fin r → Z → ℝ)
+    (w : Space Z r) : ℝ :=
+  G w.2.1 * h w.1 * ∏ i, g i (w.2.2 i)
+
+private def before (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    (G : (Fin (r+1) → Z) → ℝ) (h : Z → ℝ) (g : Fin r → Z → ℝ)
+    (n : ℕ) (y : Fin (r+1) → Z) : ℝ :=
+  G y * h (S^[a*n] z) * ∏ i, g i (S^[c i*n] (y 0))
+
+private def after (S : Z → Z) (a : ℕ) (c : Fin r → ℕ)
+    (G : (Fin (r+1) → Z) → ℝ) (h : Z → ℝ) (g : Fin r → Z → ℝ)
+    (n : ℕ) (y : Fin (r+1) → Z) : ℝ :=
+  G y * h (S^[a*n] (y 0)) * ∏ i, g i (S^[c i*n] (y i.succ))
+
+private lemma before_eq (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    (G : (Fin (r+1) → Z) → ℝ) (h : Z → ℝ) (g : Fin r → Z → ℝ) (n j : ℕ) :
+    test G h g ((first S a c)^[n] ((second S a c)^[j] (start z))) =
+      before S a c z G h g n (orbit S a c z j) := by
+  rw [iter_second,iter_first]
+  simp [test,before,orbit,speeds]
+
+private lemma after_eq (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    (G : (Fin (r+1) → Z) → ℝ) (h : Z → ℝ) (g : Fin r → Z → ℝ) (n j : ℕ) :
+    test G h g ((first S a c)^[n+j] ((second S a c)^[j] (start z))) =
+      after S a c G h g n (orbit S a c z j) := by
+  rw [iter_second,iter_first]
+  simp only [test,after,orbit,speeds,Fin.cons_zero,Fin.cons_succ,
+    ← Function.iterate_add_apply]
+  rw [Nat.mul_add a]
+  congr 1
+  apply Finset.prod_congr rfl
+  intro i _
+  rw [show c i * (n+j) + a*j = c i*n + (a+c i)*j by ring]
+
+private lemma box_limit (l u : ℕ) (φ : ℕ → ℕ → ℝ) (A : ℕ → ℝ)
+    (hf : ∀ n, Tendsto (fun J => (∑ j ∈ range J, φ n j) / (J:ℝ)) atTop (𝓝 (A n))) :
+    Tendsto (fun J => Shear.box l u J φ) atTop
+      (𝓝 ((∑ n ∈ Ioc l u, A n) / ((Ioc l u).card:ℝ))) := by
+  have h := (tendsto_finsetSum (Ioc l u) (fun n _ => hf n)).div_const ((u-l:ℕ):ℝ)
+  simp only [← Finset.sum_div, div_div, mul_comm _ (((u-l:ℕ):ℝ))] at h
+  simpa only [Shear.box, Nat.card_Ioc] using h
+
+variable [TopologicalSpace Z] [MeasurableSpace Z] [BorelSpace Z]
+  [CompactSpace Z] [SecondCountableTopology Z] [TopologicalSpace.MetrizableSpace Z]
+
+/-- Unique ergodicity of the two commuting translations on the orbit
+closure of the distinguished point. -/
+def UniqueOnOrbit (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z) : Prop :=
+  let U := first S a c
+  let V := second S a c
+  let D := closure (Set.range (fun p : ℕ × ℕ => U^[p.1] (V^[p.2] (start z))))
+  ∀ μ ν : ProbabilityMeasure (Space Z r),
+    (μ : Measure (Space Z r)) Dᶜ = 0 → (ν : Measure (Space Z r)) Dᶜ = 0 →
+    MeasurePreserving U (μ : Measure (Space Z r)) μ →
+    MeasurePreserving V (μ : Measure (Space Z r)) μ →
+    MeasurePreserving U (ν : Measure (Space Z r)) ν →
+    MeasurePreserving V (ν : Measure (Space Z r)) ν → μ = ν
+
+/-- The two continuous averages in Proposition 2.1 differ by a quantity
+tending to zero. In the first average every translated gᵢ is evaluated at
+the anchor y₀. In the second each gᵢ has its own coordinate. -/
+theorem continuous_comparison {S : Z → Z} (hs : Continuous S) (hi : Function.Injective S)
+    (a : ℕ) (c : Fin r → ℕ) (z : Z) (hu : UniqueOnOrbit S a c z)
+    (ξ : Measure (Fin (r+1) → Z)) [IsProbabilityMeasure ξ]
+    (hξ : ∀ F : (Fin (r+1) → Z) → ℝ, Continuous F →
+      Tendsto (fun J => (∑ j ∈ range J, F (orbit S a c z j)) / (J:ℝ)) atTop
+        (𝓝 (∫ y, F y ∂ξ)))
+    (G : (Fin (r+1) → Z) → ℝ) (h : Z → ℝ) (g : Fin r → Z → ℝ)
+    (hG : Continuous G) (hh : Continuous h) (hg : ∀ i, Continuous (g i))
+    (l u : ℕ → ℕ) (hlen : Tendsto (fun N => u N - l N) atTop atTop) :
+    Tendsto (fun N =>
+      (∑ n ∈ Ioc (l N) (u N), ∫ y,
+        G y * h (S^[a*n] z) * ∏ i, g i (S^[c i*n] (y 0)) ∂ξ) /
+          ((Ioc (l N) (u N)).card:ℝ) -
+      (∑ n ∈ Ioc (l N) (u N), ∫ y,
+        G y * h (S^[a*n] (y 0)) * ∏ i, g i (S^[c i*n] (y i.succ)) ∂ξ) /
+          ((Ioc (l N) (u N)).card:ℝ)) atTop (𝓝 0) := by
+  have hfirst : Continuous (first S a c) := by unfold first; fun_prop
+  have hsecond : Continuous (second S a c) := by unfold second; fun_prop
+  have hf : Continuous (test G h g) := by unfold test; fun_prop
+  refine Shear.change_variables hfirst hsecond (comm S a c) (first_injective hi a c)
+    (start z) hu hf hlen ?_ ?_
+  · intro N
+    simp only [before_eq]
+    refine box_limit _ _ _ _ (fun n => hξ (before S a c z G h g n) ?_)
+    unfold before
+    fun_prop
+  · intro N
+    simp only [after_eq]
+    refine box_limit _ _ _ _ (fun n => hξ (after S a c G h g n) ?_)
+    unfold after
+    fun_prop
+
+end
+end BLMS.ContinuousComparison
+
+/-!
+# Empirical distribution of simultaneous powers
+
+The common starting point is the original symbolic orbit. Its v-th
+coordinate visits precisely the times divisible by v. Unique ergodicity
+is required only on the indicated orbit closures.
+-/
+namespace BLMS.Joining
+open Filter Finset MeasureTheory Topology
+open scoped Classical ENNReal
+noncomputable section
+
+section Orbit
+variable {X : Type*} [TopologicalSpace X] [MeasurableSpace X] [BorelSpace X]
+    [CompactSpace X] [SecondCountableTopology X] [TopologicalSpace.MetrizableSpace X]
+
+private lemma orbit_limit {T : X → X} (hT : Continuous T) (z : ℕ → X)
+    (hz : ∀ n, T (z n) = z (n+1))
+    (m : ℕ → ℕ) (hm : ∀ i, 0 < m i) (ht : Tendsto m atTop atTop) :
+    ∃ (μ : ProbabilityMeasure X) (φ : ℕ → ℕ),
+      (μ : Measure X) (closure (Set.range z))ᶜ = 0 ∧ MeasurePreserving T (μ : Measure X) μ ∧
+      ∀ f : X → ℝ, Continuous f →
+        Tendsto (fun i => (∑ j ∈ range (m (φ i)), f (z j)) / (m (φ i):ℝ))
+          atTop (𝓝 (∫ y, f y ∂(μ : Measure X))) := by
+  let w (_ j : ℕ) := z j
+  obtain ⟨μ,φ,hφ,hμ⟩ := CompactSpace.tendsto_subseq
+    (fun i => Shear.sample w (hm i) (hm i))
+  have hct : Tendsto (fun i => Shear.sample w (hm (φ i)) (hm (φ i))) atTop (𝓝 μ) := hμ
+  have h₁ := ht.comp hφ.tendsto_atTop
+  have h₂ : Tendsto (fun i => m (φ i) - 0) atTop atTop := h₁
+  have hi := Shear.both (fun i => hm (φ i)) (fun i => hm (φ i)) h₂ h₁ hct
+    continuous_id hT (fun _ _ => rfl) (fun _ j => hz j)
+  refine ⟨μ,φ,Shear.supported (fun i => hm (φ i)) (fun i => hm (φ i)) hct
+    isClosed_closure (fun _ j => subset_closure (Set.mem_range_self j)),hi.2,?_⟩
+  intro f hf
+  let F : BoundedContinuousFunction X ℝ := BoundedContinuousFunction.mkOfCompact ⟨f,hf⟩
+  have hf' := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hct F
+  refine hf'.congr' (Eventually.of_forall fun i => ?_)
+  rw [Shear.sample_integral]
+  change Shear.box 0 (m (φ i)) (m (φ i)) (fun _ j => f (z j)) = _
+  have hpos := hm (φ i)
+  simp only [Shear.box,sum_const,Nat.card_Ioc,Nat.sub_zero,nsmul_eq_mul]
+  field_simp
+
+/-- On the orbit closure, uniqueness of the invariant probability
+makes every Cesàro average converge to its integral. -/
+theorem orbit_generic {T : X → X} (hT : Continuous T) (z : ℕ → X)
+    (hz : ∀ n, T (z n) = z (n+1)) (μ : ProbabilityMeasure X)
+    (hu : ∀ ν : ProbabilityMeasure X, (ν : Measure X) (closure (Set.range z))ᶜ = 0 →
+      MeasurePreserving T (ν : Measure X) ν → ν = μ) (f : X → ℝ) (hf : Continuous f) :
+    Tendsto (fun M => (∑ j ∈ range M, f (z j)) / (M:ℝ)) atTop
+      (𝓝 (∫ y, f y ∂(μ : Measure X))) := by
+  rw [Metric.tendsto_atTop]
+  by_contra! h
+  obtain ⟨ε,hε,he⟩ := h
+  choose m hm he' using fun i : ℕ => he (i+1)
+  have hp (i) : 0 < m i := (Nat.succ_pos i).trans_le (hm i)
+  have ht : Tendsto m atTop atTop :=
+    tendsto_atTop_mono (fun i => (Nat.le_succ i).trans (hm i)) tendsto_id
+  obtain ⟨ν,φ,hz',hi,hf'⟩ := orbit_limit hT z hz m hp ht
+  obtain rfl := hu ν hz' hi
+  obtain ⟨i,hi'⟩ := (Metric.tendsto_nhds.mp (hf' f hf) ε hε).exists
+  exact (he' (φ i)).not_gt hi'
+
+end Orbit
+
+open Endpoint
+local instance : BorelSpace Space := Pi.borelSpace (X := fun _ : ℕ => Symbolic)
+
+/-- Genericity of the initial diagonal point for the simultaneous powers. -/
+def Empirical (A : Set ℕ) (J : ProbabilityMeasure Space) : Prop :=
+  ∀ f : Space → ℝ, Continuous f →
+    Tendsto (fun M => (∑ j ∈ range M, f (fun v => symbolicShift^[v*j] (symbolicOrbit A 0))) / (M:ℝ))
+      atTop (𝓝 (∫ y, f y ∂(J : Measure Space)))
+
+def UniqueTrajectory (A : Set ℕ) : Prop :=
+  ∀ J K : ProbabilityMeasure Space,
+    (J : Measure Space) (closure (Set.range
+      (fun j : ℕ => fun v : ℕ => symbolicShift^[v*j] (symbolicOrbit A 0))))ᶜ = 0 →
+    (K : Measure Space) (closure (Set.range
+      (fun j : ℕ => fun v : ℕ => symbolicShift^[v*j] (symbolicOrbit A 0))))ᶜ = 0 →
+    MeasurePreserving shift (J : Measure Space) J →
+    MeasurePreserving shift (K : Measure Space) K → J = K
+
+def UniqueSymbolic (A : Set ℕ) (μ : ProbabilityMeasure Symbolic) : Prop :=
+  ∀ ν : ProbabilityMeasure Symbolic, (ν : Measure Symbolic) (closure (Set.range (symbolicOrbit A)))ᶜ = 0 →
+    MeasurePreserving symbolicShift (ν : Measure Symbolic) ν → ν = μ
+
+private lemma multiples (A : Set ℕ) {v : ℕ} (hv : 0 < v) (M : ℕ) (f : Symbolic → ℝ) :
+    (∑ j ∈ range M, f (symbolicShift^[v*j] (symbolicOrbit A 0))) =
+      ∑ k ∈ range (v*M), (clock v).indicator f (symbolicOrbit A k) := by
+  have he : (∑ k ∈ range (v*M) with v ∣ k, f (symbolicOrbit A k)) =
+      ∑ k ∈ range (v*M), (clock v).indicator f (symbolicOrbit A k) := by
+    rw [sum_filter]
+    exact sum_congr rfl fun i _ => by simp [Set.indicator,orbit_clock A hv]
+  rw [← he]
+  refine sum_bij (fun j _ => v*j) ?_ ?_ ?_ ?_
+  · intro j hj
+    refine mem_filter.mpr ⟨mem_range.mpr ?_,dvd_mul_right _ _⟩
+    exact Nat.mul_lt_mul_of_pos_left (mem_range.mp hj) hv
+  · exact fun _ _ _ _ h => Nat.mul_left_cancel hv h
+  · intro k hk
+    obtain ⟨h,n,rfl⟩ := mem_filter.mp hk
+    exact ⟨n,mem_range.mpr ((Nat.mul_lt_mul_left hv).mp (mem_range.mp h)),rfl⟩
+  · intro j _
+    simp [orbit_iterate]
+
+/-- Averaging the v-th coordinate through time M is the same as
+averaging on the zero clock cell through time vM. -/
+theorem empirical_marginals {A : Set ℕ} {μ : ProbabilityMeasure Symbolic}
+    {J : ProbabilityMeasure Space} (he : Empirical A J) (hm : UniqueSymbolic A μ) :
+    Marginals J μ := by
+  intro v hv
+  have hcont := (continuous_apply v : Continuous (fun y : Space => y v))
+  let _ : IsFiniteMeasure ((v:ℝ≥0∞) • (μ : Measure Symbolic).restrict (clock v)) :=
+    ⟨by rw [smul_apply,smul_eq_mul]; finiteness⟩
+  apply ext_of_forall_integral_eq_of_IsFiniteMeasure
+  intro f
+  rw [integral_map hcont.measurable.aemeasurable f.continuous.aestronglyMeasurable,
+    integral_smul_measure, ENNReal.toReal_natCast, smul_eq_mul,
+    ← integral_indicator (clock_clopen v).isClosed.measurableSet]
+  have h₁ := he (fun y => f (y v)) (f.continuous.comp hcont)
+  have h₂ := orbit_generic symbolicShift.continuous (symbolicOrbit A) (symbolic_next A)
+    μ hm ((clock v).indicator f) ((clock_clopen v).continuous_indicator f.continuous)
+  have ht : Tendsto (fun i : ℕ => v*i) atTop atTop :=
+    tendsto_atTop_mono (fun i => Nat.le_mul_of_pos_left i hv) tendsto_id
+  refine tendsto_nhds_unique h₁ (((h₂.comp ht).const_mul (v:ℝ)).congr' ?_)
+  filter_upwards [eventually_gt_atTop (0:ℕ)] with i hi
+  change (v : ℝ) * ((_ : ℝ) / ((v*i:ℕ) : ℝ)) =
+    (∑ j ∈ range i, f (symbolicShift^[v*j] (symbolicOrbit A 0))) / (i : ℝ)
+  rw [multiples A hv i f,Nat.cast_mul]
+  field_simp
+
+/-- A unique invariant probability on the trajectory closure yields
+the required joining. The other uniqueness assumption identifies the
+marginal at speed one. -/
+theorem empirical_exists (A : Set ℕ) (μ : ProbabilityMeasure Symbolic)
+    (hu : UniqueTrajectory A) (hm : UniqueSymbolic A μ) :
+    ∃ J : ProbabilityMeasure Space, Marginals J μ ∧ MeasurePreserving shift (J : Measure Space) J ∧
+      Empirical A J := by
+  let z (n : ℕ) := trajectory n (symbolicOrbit A 0)
+  have hz (n : ℕ) : shift (z n) = z (n+1) := trajectory_next _ _
+  obtain ⟨J,_,hs,hi,_⟩ := orbit_limit continuous_shift z hz (fun n => n+1) (fun n => Nat.succ_pos n)
+    (tendsto_atTop_mono (fun n => Nat.le_succ n) tendsto_id)
+  have he : Empirical A J :=
+    orbit_generic continuous_shift z hz J (fun K hk hk' => hu K J hk hs hk' hi)
+  exact ⟨J,empirical_marginals he hm,hi,he⟩
+
+private lemma factor_value {A : Set ℕ} (hu : UniqueTrajectory A)
+    {J : ProbabilityMeasure Space}
+    (hs : (J : Measure Space) (closure (Set.range
+      (fun n => trajectory n (symbolicOrbit A 0))))ᶜ = 0)
+    (hi : MeasurePreserving shift (J : Measure Space) J)
+    (f : BoundedContinuousFunction Symbolic ℝ)
+    {z : Symbolic} (hz : z ∈ closure (Set.range (symbolicOrbit A))) :
+    Tendsto (fun M => (∑ j ∈ range M, f (symbolicShift^[j] z)) / (M:ℝ))
+      atTop (𝓝 (∫ y, f (y 1) ∂(J : Measure Space))) := by
+  let W (n : ℕ) := trajectory n (symbolicOrbit A 0)
+  let D := closure (Set.range W)
+  let π (y : Space) := y 1
+  have hc : Continuous π := continuous_apply 1
+  have hd : IsClosed D := isClosed_closure
+  have hsub : closure (Set.range (symbolicOrbit A)) ⊆ π '' D := by
+    refine closure_minimal ?_ (hd.isCompact.image hc).isClosed
+    rintro _ ⟨n,rfl⟩
+    refine ⟨W n,subset_closure ⟨n,rfl⟩,?_⟩
+    simp [π,W,trajectory,orbit_iterate]
+  obtain ⟨y,hy,rfl⟩ := hsub hz
+  have hmap : Set.MapsTo shift (Set.range W) (Set.range W) := by
+    rintro _ ⟨n,rfl⟩
+    exact ⟨n+1,(trajectory_next _ _).symm⟩
+  have hd' : closure (Set.range (fun n => shift^[n] y)) ⊆ D := by
+    refine closure_minimal ?_ hd
+    rintro _ ⟨n,rfl⟩
+    induction n with
+    | zero => exact hy
+    | succ n ih =>
+      change shift^[n+1] y ∈ D
+      rw [Function.iterate_succ_apply']
+      exact hmap.closure continuous_shift ih
+  have e (j : ℕ) : π (shift^[j] y) = symbolicShift^[j] (π y) := by
+    induction j with
+    | zero => rfl
+    | succ j ih =>
+      rw [Function.iterate_succ_apply',Function.iterate_succ_apply' symbolicShift,← ih]
+      rfl
+  have ht := orbit_generic continuous_shift (fun n => shift^[n] y)
+    (fun n => (Function.iterate_succ_apply' _ _ _).symm) J
+    (fun K hK hk => hu K J (measure_mono_null (Set.compl_subset_compl.mpr hd') hK)
+      hs hk hi) (fun w => f (π w)) (f.continuous.comp hc)
+  simp only [e] at ht
+  exact ht
+
+private lemma integral_value {A : Set ℕ} (hu : UniqueTrajectory A)
+    {J : ProbabilityMeasure Space}
+    (hs : (J : Measure Space) (closure (Set.range
+      (fun n => trajectory n (symbolicOrbit A 0))))ᶜ = 0)
+    (hi : MeasurePreserving shift (J : Measure Space) J)
+    {μ : ProbabilityMeasure Symbolic}
+    (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hm : (μ : Measure Symbolic) (closure (Set.range (symbolicOrbit A)))ᶜ = 0)
+    (f : BoundedContinuousFunction Symbolic ℝ) :
+    (∫ z, f z ∂(μ : Measure Symbolic)) = ∫ y, f (y 1) ∂(J : Measure Space) := by
+  let g (j : ℕ) (z : Symbolic) := f (symbolicShift^[j] z)
+  let V (n : ℕ) (z : Symbolic) := (∑ j ∈ range n, g j z) / (n:ℝ)
+  let c := ∫ y, f (y 1) ∂(J : Measure Space)
+  have hc (j : ℕ) : Continuous (g j) := f.continuous.comp (symbolicShift.continuous.iterate j)
+  have hv (n : ℕ) : Continuous (V n) :=
+    (continuous_finsetSum _ (fun j _ => hc j)).div_const _
+  have hb (n : ℕ) : ∀ᵐ z ∂(μ : Measure Symbolic), ‖V n z‖ ≤ ‖f‖ := by
+    filter_upwards with z
+    by_cases hn : n = 0
+    · simp [V,hn]
+    have hpos : (0:ℝ) < n := by positivity
+    unfold V
+    rw [norm_div,Real.norm_of_nonneg hpos.le,div_le_iff₀ hpos,mul_comm]
+    refine (norm_sum_le _ _).trans ?_
+    simpa only [card_range,nsmul_eq_mul] using
+      sum_le_card_nsmul (range n) (fun j => ‖g j z‖) ‖f‖
+        (fun j _ => f.norm_coe_le_norm (symbolicShift^[j] z))
+  have ht := tendsto_integral_of_dominated_convergence (μ := (μ : Measure Symbolic))
+    (F := V) (f := fun _ => c) (fun _ => ‖f‖) (fun n => (hv n).aestronglyMeasurable)
+    (integrable_const _) hb (by
+      have hm' : ∀ᵐ z ∂(μ : Measure Symbolic), z ∈ closure (Set.range (symbolicOrbit A)) := ae_iff.mpr hm
+      exact hm'.mono fun _ hz => factor_value hu hs hi f hz)
+  rw [integral_const,probReal_univ,one_smul] at ht
+  have hV : Tendsto (fun n => ∫ z, V n z ∂(μ : Measure Symbolic)) atTop
+      (𝓝 (∫ z, f z ∂(μ : Measure Symbolic))) := by
+    refine tendsto_const_nhds.congr' ?_
+    filter_upwards [eventually_gt_atTop (0:ℕ)] with n hn
+    have he (j : ℕ) : (∫ z, g j z ∂(μ : Measure Symbolic)) = ∫ z, f z ∂(μ : Measure Symbolic) := by
+      unfold g
+      rw [← integral_map (hp.iterate j).measurable.aemeasurable
+        f.continuous.aestronglyMeasurable,(hp.iterate j).map_eq]
+    unfold V
+    rw [integral_div, integral_finsetSum _ (fun j _ =>
+      (hc j).integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _))]
+    simp only [he,sum_const,card_range,nsmul_eq_mul]
+    field_simp
+  exact tendsto_nhds_unique hV ht
+
+/-- Unique ergodicity passes to the first coordinate of the trajectory.
+Every point of the symbolic orbit closure has a lift, and the pointwise
+limit on the trajectory is independent of that lift. -/
+theorem unique_symbolic (A : Set ℕ) (μ : ProbabilityMeasure Symbolic)
+    (hu : UniqueTrajectory A) (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    UniqueSymbolic A μ := by
+  let z (n : ℕ) := trajectory n (symbolicOrbit A 0)
+  have hz (n : ℕ) : shift (z n) = z (n+1) := trajectory_next _ _
+  obtain ⟨J,_,hJ,hi,_⟩ := orbit_limit continuous_shift z hz (fun n => n+1) (fun n => Nat.succ_pos n)
+    (tendsto_atTop_mono (fun n => Nat.le_succ n) tendsto_id)
+  have hm : (μ : Measure Symbolic) (closure (Set.range (symbolicOrbit A)))ᶜ = 0 := by
+    exact ae_iff.mp (show ∀ᵐ y ∂(μ : Measure Symbolic), y ∈ closure (Set.range (symbolicOrbit A))
+      from hs.mono fun _ hy => hy 0)
+  intro ν hn ht
+  apply ProbabilityMeasure.toMeasure_injective
+  refine ext_of_forall_integral_eq_of_IsFiniteMeasure fun f => ?_
+  exact (integral_value hu hJ hi ht hn f).trans (integral_value hu hJ hi hp hm f).symm
+
+/-- The only uniqueness needed is on the simultaneous trajectory. -/
+theorem empirical_of_unique (A : Set ℕ) (μ : ProbabilityMeasure Symbolic)
+    (hu : UniqueTrajectory A) (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (hs : ∀ᵐ z ∂(μ : Measure Symbolic), ∀ k : ℕ,
+      z ∈ closure (Set.range fun n => symbolicOrbit A (n+k))) :
+    ∃ J : ProbabilityMeasure Space, Marginals J μ ∧ MeasurePreserving shift (J : Measure Space) J ∧
+      Empirical A J :=
+  empirical_exists A μ hu (unique_symbolic A μ hu hp hs)
+
+end
+end BLMS.Joining
+
+/-!
+# Change of variables for clopen cylinders of the symbolic system
+-/
+
+namespace BLMS.Joining
+open Filter Finset MeasureTheory Topology Endpoint Realisation
+open scoped Classical
+noncomputable section
+
+local instance (k : ℕ) : BorelSpace (Fin k → Symbolic) :=
+  Pi.borelSpace (X := fun _ : Fin k => Symbolic)
+
+namespace CylinderComparison
+
+abbrev speed (S : Finset ℕ) (i : Fin S.card) := (S.equivFin.symm i).val
+
+def project (a : ℕ) (S : Finset ℕ) (y : Space) : Fin (S.card+1) → Symbolic :=
+  fun i => y ((Fin.cons a (speed S) : Fin (S.card+1) → ℕ) i)
+
+lemma project_cts (a : ℕ) (S : Finset ℕ) : Continuous (project a S) :=
+  by unfold project; fun_prop
+
+def val (F : Set Symbolic) : Symbolic → ℝ := F.indicator (fun _ => 1)
+
+def score (S : Finset ℕ) (U : ℕ → Set Symbolic) (F : Set Symbolic)
+    (y : Fin (S.card+1) → Symbolic) : ℝ :=
+  val F (y 0) * ∏ i, val (U (speed S i)) (y i.succ)
+
+def event (a : ℕ) (S : Finset ℕ) (U : ℕ → Set Symbolic) (F : Set Symbolic) :
+    Set Space := {y | y a ∈ F ∧ ∀ v ∈ S, y v ∈ U v}
+
+lemma event_meas (a : ℕ) (S : Finset ℕ) {U : ℕ → Set Symbolic} (hU : ∀ v, IsClopen (U v))
+    {F : Set Symbolic} (hF : IsClopen F) :
+    MeasurableSet (event a S U F) := by
+  unfold event
+  rw [Set.ofPred_and,Set.ofPred_forall]
+  refine (hF.isClosed.measurableSet.preimage (measurable_pi_apply a)).inter
+    (MeasurableSet.iInter fun v => ?_)
+  rw [Set.ofPred_forall]
+  exact MeasurableSet.iInter fun _ => (hU v).isClosed.measurableSet.preimage (measurable_pi_apply v)
+
+lemma score_eq (a : ℕ) (S : Finset ℕ) (U : ℕ → Set Symbolic) (F : Set Symbolic)
+    (y : Space) : score S U F (project a S y) = if y ∈ event a S U F then 1 else 0 := by
+  have hall : (∀ i, y (speed S i) ∈ U (speed S i)) ↔ ∀ v ∈ S, y v ∈ U v := by
+    refine ⟨fun h v hv => ?_,fun h i => h _ (S.equivFin.symm i).property⟩
+    simpa only [speed,Equiv.symm_apply_apply] using h (S.equivFin ⟨v,hv⟩)
+  simp only [score,project,Fin.cons_zero,Fin.cons_succ,val,Set.indicator_apply,
+    Finset.prod_ite_zero,mem_univ,true_implies,Finset.prod_const_one,hall,event,Set.mem_ofPred_eq]
+  by_cases hy : y a ∈ F <;> simp [hy]
+
+lemma integral_event (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    {U : ℕ → Set Symbolic} (hU : ∀ v, IsClopen (U v)) {F : Set Symbolic} (hF : IsClopen F)
+    {T : Space → Space} (hT : Measurable T) :
+    (∫ y, score S U F (project a S y) * score S U F (project a S (T y)) ∂(J : Measure Space)) =
+    (J : Measure Space).real (event a S U F ∩ T ⁻¹' event a S U F) := by
+  have hm := event_meas a S hU hF
+  rw [← integral_indicator_one (hm.inter (hm.preimage hT))]
+  refine integral_congr_ae (.of_forall fun y => ?_)
+  simp only [score_eq, Set.indicator_apply, Pi.one_apply, Set.mem_inter_iff,Set.mem_preimage]
+  by_cases hy : y ∈ event a S U F <;> simp [hy]
+
+def from_anchor (A : Set ℕ) (a n : ℕ) (y : Space) (v : ℕ) : Symbolic :=
+  if v = a then symbolicShift^[a*n] (symbolicOrbit A 0) else symbolicShift^[(v-a)*n] (y a)
+
+def from_each (a n : ℕ) (y : Space) (v : ℕ) : Symbolic :=
+  symbolicShift^[(if v = a then a else v-a)*n] (y v)
+
+lemma obs_eq (A : Set ℕ) (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (hS : ∀ v ∈ S, a < v) {U : ℕ → Set Symbolic} (hU : ∀ v, IsClopen (U v))
+    {F : Set Symbolic} (hF : IsClopen F) (n : ℕ) :
+    (∫ y, score S U F (project a S y) *
+      score S U F (project a S (from_anchor A a n y)) ∂(J : Measure Space)) =
+    if symbolicShift^[a*n] (symbolicOrbit A 0) ∈ F then
+      (anchor J a S U).real (F ∩ shifted a S U n) else 0 := by
+  have hm : Measurable (from_anchor A a n) := by
+    refine Measurable.of_eval fun v => ?_
+    unfold from_anchor
+    split_ifs
+    · exact measurable_const
+    exact (symbolicShift.measurable.iterate _).comp (measurable_pi_apply a)
+  rw [integral_event J a S hU hF hm]
+  split_ifs with h
+  · have hme : MeasurableSet (F ∩ shifted a S U n) := by
+      apply hF.isClosed.measurableSet.inter
+      unfold shifted
+      simp only [Set.ofPred_forall]
+      exact MeasurableSet.iInter fun v => MeasurableSet.iInter fun _ =>
+        (hU v).isClosed.measurableSet.preimage (symbolicShift.measurable.iterate _)
+    have hev : Measurable (fun y : Space => y a) := measurable_pi_apply a
+    rw [measureReal_def,measureReal_def,anchor,Measure.map_apply hev hme,
+      Measure.restrict_apply (hme.preimage hev)]
+    congr 2
+    ext y
+    constructor
+    · rintro ⟨⟨hy,hys⟩,_,ht⟩
+      refine ⟨⟨hy,fun v hv => ?_⟩,hys⟩
+      simpa only [from_anchor,ite_eq_right (ne_of_gt (hS v hv))] using ht v hv
+    · rintro ⟨⟨hy,ht⟩,hys⟩
+      refine ⟨⟨hy,hys⟩,by simpa [from_anchor] using h,fun v hv => ?_⟩
+      simpa only [from_anchor,ite_eq_right (ne_of_gt (hS v hv))] using ht v hv
+  · have he : from_anchor A a n ⁻¹' event a S U F = ∅ := by
+      ext y
+      exact iff_of_false (fun hw => h (by simpa [from_anchor] using hw.1)) id
+    simp [he]
+
+lemma corr_eq (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (hS : ∀ v ∈ S, a < v) {U : ℕ → Set Symbolic} (hU : ∀ v, IsClopen (U v))
+    {F : Set Symbolic} (hF : IsClopen F) (n : ℕ) :
+    let W := fun v => if v = a then F else U v
+    let u := fun v => if v = a then a else v-a
+    (∫ y, score S U F (project a S y) *
+      score S U F (project a S (from_each a n y)) ∂(J : Measure Space)) =
+    (J : Measure Space).real
+      (cylinder (insert a S) W ∩ cylinder (insert a S) (returned u W n)) := by
+  intro W u
+  have hm : Measurable (from_each a n) := Measurable.of_eval fun v =>
+    (symbolicShift.measurable.iterate _).comp (measurable_pi_apply v)
+  have he : event a S U F = cylinder (insert a S) W := by
+    ext y
+    constructor
+    · rintro ⟨hy,hys⟩ v hv
+      rcases Finset.mem_insert.mp hv with rfl | hv
+      · simpa [W] using hy
+      simpa [W,ne_of_gt (hS v hv)] using hys v hv
+    · intro hy
+      exact ⟨by simpa [W] using hy a (mem_insert_self _ _),fun v hv =>
+        by simpa [W,ne_of_gt (hS v hv)] using hy v (mem_insert_of_mem hv)⟩
+  rw [integral_event J a S hU hF hm,he]
+  rfl
+
+lemma empirical_project (A : Set ℕ) (J : ProbabilityMeasure Space)
+    (a : ℕ) (S : Finset ℕ) (hS : ∀ v ∈ S, a < v) (he : Empirical A J)
+    (f : (Fin (S.card+1) → Symbolic) → ℝ) (hf : Continuous f) :
+    Tendsto (fun M => (∑ j ∈ range M, f (ContinuousComparison.orbit symbolicShift a
+      (fun i => speed S i - a) (symbolicOrbit A 0) j)) / (M:ℝ)) atTop
+      (𝓝 (∫ w, f w ∂((J : Measure Space).map (project a S)))) := by
+  have hπ := project_cts a S
+  rw [integral_map hπ.measurable.aemeasurable hf.aestronglyMeasurable]
+  have heq (j : ℕ) : project a S (fun v => symbolicShift^[v*j] (symbolicOrbit A 0)) =
+      ContinuousComparison.orbit symbolicShift a (fun i => speed S i - a) (symbolicOrbit A 0) j := by
+    funext i
+    refine Fin.cases ?_ (fun k => ?_) i
+    · simp [project,ContinuousComparison.orbit,ContinuousComparison.speeds]
+    · have h : a ≤ speed S k := (hS _ (S.equivFin.symm k).property).le
+      simp [project,ContinuousComparison.orbit,ContinuousComparison.speeds,Nat.add_sub_of_le h]
+  simpa only [Function.comp_apply,heq] using he _ (hf.comp hπ)
+
+end CylinderComparison
+open CylinderComparison
+
+/-- For empirical laws with unique ergodicity of the indicated pair of
+translations, the two symbolic averages agree in the limit. -/
+theorem observed_sub_corr (A : Set ℕ) (J : ProbabilityMeasure Space) (a : ℕ) (S : Finset ℕ)
+    (hS : ∀ v ∈ S, a < v) (U : ℕ → Set Symbolic) (hU : ∀ v, IsClopen (U v))
+    (F : Set Symbolic) (hF : IsClopen F) (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (hu : ContinuousComparison.UniqueOnOrbit symbolicShift a
+      (fun i : Fin S.card => (S.equivFin.symm i).val - a) (symbolicOrbit A 0))
+    (he : Empirical A J) :
+    Tendsto (fun N => observed A J a S U F l r N - corr J a S U F l r N) atTop (𝓝 0) := by
+  let c := fun i : Fin S.card => speed S i - a
+  let π := project a S
+  let ξ := (J : Measure Space).map π
+  have hπ : Continuous π := project_cts a S
+  have : IsProbabilityMeasure ξ := by
+    unfold ξ
+    rw [← ProbabilityMeasure.toMeasure_map]
+    infer_instance
+  let G := score S U F
+  let h := val F
+  let g := fun i => val (U (speed S i))
+  have hh : Continuous h := hF.continuous_indicator continuous_const
+  have hg : ∀ i, Continuous (g i) := fun i => (hU _).continuous_indicator continuous_const
+  have hG : Continuous G := by
+    change Continuous (fun y : Fin (S.card+1) → Symbolic => h (y 0) * ∏ i, g i (y i.succ))
+    fun_prop
+  have ht := ContinuousComparison.continuous_comparison symbolicShift.continuous
+    symbolicShift.injective a c (symbolicOrbit A 0) hu ξ (empirical_project A J a S hS he)
+    G h g hG hh hg l r hlen
+  have hv (i : Fin S.card) : speed S i ≠ a := ne_of_gt (hS _ (S.equivFin.symm i).property)
+  have hp (f : (Fin (S.card+1) → Symbolic) → ℝ) (hf : Continuous f) :
+      (∫ y, f y ∂ξ) = ∫ y, f (π y) ∂(J : Measure Space) :=
+    integral_map hπ.measurable.aemeasurable hf.aestronglyMeasurable
+  refine ht.congr' (.of_forall fun N => ?_)
+  unfold observed mean corr
+  dsimp only
+  congr 2
+  · refine sum_congr rfl fun n _ => ?_
+    rw [hp _ (by fun_prop),← obs_eq A J a S hS hU hF n]
+    refine integral_congr_ae (.of_forall fun y => ?_)
+    simp only [mul_assoc,π,G,score,project,h,g,Fin.cons_zero,Fin.cons_succ,from_anchor,
+      ite_true,ite_eq_right (hv _),c]
+  · refine sum_congr rfl fun n _ => ?_
+    rw [hp _ (by fun_prop),← corr_eq J a S hS hU hF n]
+    refine integral_congr_ae (.of_forall fun y => ?_)
+    simp only [mul_assoc,π,G,score,project,h,g,Fin.cons_zero,Fin.cons_succ,from_each,
+      ite_true,ite_eq_right (hv _),c]
+
+end
+end BLMS.Joining
+
+/-!
+# Projecting a two-parameter orbit to all positive powers
+
+The middle coordinates are fixed by the first transformation. Uniqueness
+on each two-parameter orbit therefore identifies averages on each finite
+list of positive speeds. The speed-zero coordinate is fixed on the whole
+trajectory, so finite truncations determine its full law.
+-/
+namespace BLMS.Joining
+open Filter MeasureTheory Topology Finset Endpoint
+open scoped Classical
+noncomputable section
+
+namespace PairProjection
+
+section General
+variable {X : Type*} [TopologicalSpace X] [MeasurableSpace X] [BorelSpace X]
+    [CompactSpace X] [SecondCountableTopology X] [TopologicalSpace.MetrizableSpace X]
+
+def plane (U V : X → X) (x : X) :=
+  closure (Set.range (fun p : ℕ × ℕ => U^[p.1] (V^[p.2] x)))
+
+private lemma line_limit {U V : X → X} (hu : Continuous U) (hv : Continuous V)
+    (hc : Function.Commute U V) {x y : X} (hy : y ∈ plane U V x)
+    (m : ℕ → ℕ) (hm : ∀ i, 0 < m i) (ht : Tendsto m atTop atTop) :
+    ∃ (μ : ProbabilityMeasure X) (φ : ℕ → ℕ), (μ : Measure X) (plane U V x)ᶜ = 0 ∧
+      MeasurePreserving U (μ : Measure X) μ ∧ MeasurePreserving V (μ : Measure X) μ ∧
+      ∀ f : X → ℝ, Continuous f → (∀ w, f (U w) = f w) →
+        Tendsto (fun i => (∑ j ∈ range (m (φ i)), f (V^[j] y)) / (m (φ i):ℝ))
+          atTop (𝓝 (∫ z, f z ∂(μ : Measure X))) := by
+  let z (n j : ℕ) := U^[n] (V^[j] y)
+  obtain ⟨μ,φ,hφ,hμ⟩ := CompactSpace.tendsto_subseq
+    (fun i => Shear.sample z (hm i) (hm i))
+  have hct : Tendsto (fun i => Shear.sample z (hm (φ i)) (hm (φ i))) atTop (𝓝 μ) := hμ
+  have h₁ := ht.comp hφ.tendsto_atTop
+  have h₂ : Tendsto (fun i => m (φ i) - 0) atTop atTop := h₁
+  have hi := Shear.both (fun i => hm (φ i)) (fun i => hm (φ i)) h₂ h₁ hct hu hv
+    (fun n j => (Function.iterate_succ_apply' U n _).symm)
+    (fun n j => by unfold z; rw [Function.iterate_succ_apply' V j]; exact (hc.iterate_left n).symm _)
+  have hmem (n j : ℕ) : z n j ∈ plane U V x := by
+    let R := Set.range (fun p : ℕ × ℕ => U^[p.1] (V^[p.2] x))
+    have hmap : Set.MapsTo (U^[n] ∘ V^[j]) R R := by
+      rintro _ ⟨⟨k,l⟩,rfl⟩
+      refine ⟨(n+k,j+l),?_⟩
+      simp only [Function.comp_apply, Function.iterate_add_apply,
+        (hc.iterate_iterate k j).symm (V^[l] x)]
+    exact hmap.closure ((hu.iterate n).comp (hv.iterate j)) hy
+  refine ⟨μ,φ,Shear.supported (fun i => hm (φ i)) (fun i => hm (φ i)) hct
+    isClosed_closure hmem,hi.1,hi.2,?_⟩
+  intro f hf hfix
+  let F : BoundedContinuousFunction X ℝ := BoundedContinuousFunction.mkOfCompact ⟨f,hf⟩
+  have hf' := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hct F
+  refine hf'.congr' (Eventually.of_forall fun i => ?_)
+  rw [Shear.sample_integral]
+  change Shear.box 0 (m (φ i)) (m (φ i)) (fun n j => f (z n j)) = _
+  have hpos := hm (φ i)
+  have eq (n j : ℕ) : f (z n j) = f (V^[j] y) := by
+    unfold z
+    induction n with
+    | zero => rfl
+    | succ n ih => rw [Function.iterate_succ_apply',hfix,ih]
+  simp only [eq,Shear.box,sum_const,Nat.card_Ioc,Nat.sub_zero,nsmul_eq_mul]
+  field_simp
+
+private lemma common {U V : X → X} (hu : Continuous U) (hv : Continuous V)
+    (hc : Function.Commute U V) (x : X)
+    (huni : ∀ μ ν : ProbabilityMeasure X, (μ : Measure X) (plane U V x)ᶜ = 0 →
+      (ν : Measure X) (plane U V x)ᶜ = 0 → MeasurePreserving U (μ : Measure X) μ →
+      MeasurePreserving V (μ : Measure X) μ → MeasurePreserving U (ν : Measure X) ν →
+      MeasurePreserving V (ν : Measure X) ν → μ = ν)
+    (f : X → ℝ) (hf : Continuous f) (hfix : ∀ w, f (U w) = f w) :
+    ∃ c : ℝ, ∀ y ∈ plane U V x,
+      Tendsto (fun n => (∑ j ∈ range n, f (V^[j] y)) / (n:ℝ)) atTop (𝓝 c) := by
+  have hx : x ∈ plane U V x := subset_closure ⟨(0,0),rfl⟩
+  obtain ⟨μ,_,hs,hi,hj,_⟩ := line_limit hu hv hc hx (fun n => n+1) (fun n => Nat.succ_pos n)
+    (tendsto_atTop_mono (fun n => Nat.le_succ n) tendsto_id)
+  refine ⟨∫ z, f z ∂(μ : Measure X),?_⟩
+  intro y hy
+  rw [Metric.tendsto_atTop]
+  by_contra! h
+  obtain ⟨ε,hε,he⟩ := h
+  choose m hm he' using fun i : ℕ => he (i+1)
+  have hp (i) : 0 < m i := (Nat.succ_pos i).trans_le (hm i)
+  have ht : Tendsto m atTop atTop :=
+    tendsto_atTop_mono (fun i => (Nat.le_succ i).trans (hm i)) tendsto_id
+  obtain ⟨ν,φ,hs',hi',hj',hf'⟩ := line_limit hu hv hc hy m hp ht
+  obtain rfl := huni ν μ hs' hs hi' hj' hi hj
+  obtain ⟨i,hg⟩ := (Metric.tendsto_nhds.mp (hf' f hf hfix) ε hε).exists
+  exact (he' (φ i)).not_gt hg
+end General
+
+open ContinuousComparison
+local instance : BorelSpace Joining.Space := Pi.borelSpace (X := fun _ : ℕ => Symbolic)
+
+local instance (k : ℕ) : BorelSpace (Fin k → Symbolic) :=
+  Pi.borelSpace (X := fun _ : Fin k => Symbolic)
+local instance (k : ℕ) : BorelSpace (ContinuousComparison.Space Symbolic k) :=
+  Prod.borelSpace (α:=Symbolic) (β:=(Fin (k+1) → Symbolic) × (Fin k → Symbolic))
+variable (S : Finset ℕ)
+
+private def gaps (i : Fin S.card) := (S.equivFin.symm i).val - 1
+
+private abbrev up := first symbolicShift 1 (gaps S)
+private abbrev across := second symbolicShift 1 (gaps S)
+
+private def lift (x : Symbolic) (y : Joining.Space) : ContinuousComparison.Space Symbolic S.card :=
+  (x,fun i => y (speeds 1 (gaps S) i),fun _ => y 1)
+
+private def trim (x : Symbolic) (w : ContinuousComparison.Space Symbolic S.card) : Joining.Space :=
+  fun v => if v = 1 then w.2.1 0
+    else if h : v ∈ S then w.2.1 (S.equivFin ⟨v,h⟩).succ else x
+
+private lemma cts_trim (x : Symbolic) : Continuous (trim S x) := by
+  refine continuous_pi fun v => ?_
+  by_cases h : v = 1
+  · simp only [trim,h,ite_true]
+    fun_prop
+  · by_cases hv : v ∈ S
+    · simp only [trim,ite_eq_right h,dite_eq_left hv]
+      fun_prop
+    · simp only [trim,ite_eq_right h,dite_eq_right hv]
+      exact continuous_const
+
+private lemma lift_shift (x : Symbolic) (y : Joining.Space) :
+    lift S x (shift y) = across S (lift S x y) := rfl
+
+private lemma lift_mem (x : Symbolic) (y : Joining.Space)
+    (hy : y ∈ closure (Set.range (fun n => trajectory n x))) :
+    lift S x y ∈ plane (up S) (across S) (ContinuousComparison.start x) := by
+  have hmap : Set.MapsTo (lift S x) (Set.range (fun n => trajectory n x))
+      (Set.range (fun p : ℕ × ℕ => (up S)^[p.1] ((across S)^[p.2] (ContinuousComparison.start x)))) := by
+    rintro _ ⟨n,rfl⟩
+    refine ⟨(0,n),?_⟩
+    change (across S)^[n] (ContinuousComparison.start x) = lift S x (trajectory n x)
+    induction n with
+    | zero =>
+      unfold lift
+      simp [trajectory,ContinuousComparison.start]
+    | succ n ih => rw [Function.iterate_succ_apply',ih,← lift_shift,trajectory_next]
+  have hcont : Continuous (lift S x) := by unfold lift; fun_prop
+  exact hmap.closure hcont hy
+
+private lemma trim_lift (hS : ∀ v ∈ S, 1 < v)
+    (x : Symbolic) (y : Joining.Space) (v : ℕ) (hv : v ∈ S) :
+    trim S x (lift S x y) v = y v := by
+  have h := hS v hv
+  simp [trim,lift,speeds,gaps,h.ne',hv,Nat.add_sub_of_le h.le]
+
+private lemma finite_mean (x : Symbolic)
+    (hu : UniqueOnOrbit symbolicShift 1 (gaps S) x)
+    (f : BoundedContinuousFunction Joining.Space ℝ) :
+    ∃ c : ℝ, ∀ y ∈ closure (Set.range (fun n => trajectory n x)),
+      Tendsto (fun M => (∑ j ∈ range M,
+        f (trim S x (lift S x (shift^[j] y)))) / (M:ℝ)) atTop (𝓝 c) := by
+  have h₁ : Continuous (up S) := by unfold up first; fun_prop
+  have h₂ : Continuous (across S) := by unfold across second; fun_prop
+  have hc : Function.Commute (up S) (across S) :=
+    fun w => Prod.ext rfl (Prod.ext rfl
+      (funext fun i => (Function.Commute.refl symbolicShift).iterate_iterate (gaps S i) 1 (w.2.2 i)))
+  obtain ⟨c,h⟩ := common h₁ h₂ hc (ContinuousComparison.start x) hu (fun w => f (trim S x w))
+    (f.continuous.comp (cts_trim S x)) (fun _ => rfl)
+  refine ⟨c,?_⟩
+  intro y hy
+  have e (j : ℕ) : lift S x (shift^[j] y) = (across S)^[j] (lift S x y) := by
+    induction j with
+    | zero => rfl
+    | succ j ih => rw [Function.iterate_succ_apply',lift_shift,ih,Function.iterate_succ_apply']
+  simp only [e]
+  exact h _ (lift_mem S x y hy)
+
+private lemma finite_integral (x : Symbolic) (f : BoundedContinuousFunction Joining.Space ℝ)
+    (J : ProbabilityMeasure Joining.Space)
+    (hs : (J : Measure Joining.Space) (closure (Set.range (fun n => trajectory n x)))ᶜ = 0)
+    (hi : MeasurePreserving shift (J : Measure Joining.Space) J)
+    {c : ℝ}
+    (ht : ∀ y ∈ closure (Set.range (fun n => trajectory n x)),
+      Tendsto (fun M => (∑ j ∈ range M,
+        f (trim S x (lift S x (shift^[j] y)))) / (M:ℝ)) atTop (𝓝 c)) :
+    (∫ y, f (trim S x (lift S x y)) ∂(J : Measure Joining.Space)) = c := by
+  let F (y : Joining.Space) := f (trim S x (lift S x y))
+  have hF : Continuous F := f.continuous.comp ((cts_trim S x).comp (by unfold lift; fun_prop))
+  let V (n : ℕ) (y : Joining.Space) := (∑ j ∈ range n, F (shift^[j] y)) / (n:ℝ)
+  have hc (j : ℕ) : Continuous (fun y => F (shift^[j] y)) := hF.comp (continuous_shift.iterate j)
+  have hv (n : ℕ) : Continuous (V n) :=
+    (continuous_finsetSum _ (fun j _ => hc j)).div_const _
+  have hb (n : ℕ) : ∀ᵐ y ∂(J : Measure Joining.Space), ‖V n y‖ ≤ ‖f‖ := by
+    filter_upwards with y
+    by_cases hn : n = 0
+    · simp [V,hn]
+    have hpos : (0:ℝ) < n := by positivity
+    unfold V
+    rw [norm_div,Real.norm_of_nonneg hpos.le,div_le_iff₀ hpos,mul_comm]
+    refine (norm_sum_le _ _).trans ?_
+    simpa only [card_range,nsmul_eq_mul] using
+      sum_le_card_nsmul (range n) (fun j => ‖F (shift^[j] y)‖) ‖f‖
+        (fun j _ => f.norm_coe_le_norm (trim S x (lift S x (shift^[j] y))))
+  have hm : ∀ᵐ y ∂(J : Measure Joining.Space), y ∈ closure (Set.range (fun n => trajectory n x)) :=
+    ae_iff.mpr hs
+  have hlim := tendsto_integral_of_dominated_convergence (μ := (J : Measure Joining.Space))
+    (F := V) (f := fun _ => c) (fun _ => ‖f‖) (fun n => (hv n).aestronglyMeasurable)
+    (integrable_const _) hb (hm.mono ht)
+  rw [integral_const,probReal_univ,one_smul] at hlim
+  have hV : Tendsto (fun n => ∫ y, V n y ∂(J : Measure Joining.Space)) atTop
+      (𝓝 (∫ y, F y ∂(J : Measure Joining.Space))) := by
+    refine tendsto_const_nhds.congr' ?_
+    filter_upwards [eventually_gt_atTop (0:ℕ)] with n hn
+    have he (j : ℕ) : (∫ y, F (shift^[j] y) ∂(J : Measure Joining.Space)) =
+        ∫ y, F y ∂(J : Measure Joining.Space) := by
+      rw [← integral_map (hi.iterate j).measurable.aemeasurable
+        hF.aestronglyMeasurable,(hi.iterate j).map_eq]
+    unfold V
+    rw [integral_div, integral_finsetSum _ (fun j _ =>
+      (hc j).integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _))]
+    simp only [he,sum_const,card_range,nsmul_eq_mul]
+    field_simp
+  exact tendsto_nhds_unique hV hlim
+
+private def levels (n : ℕ) := Ioc 1 n
+
+private lemma restore (x : Symbolic) (f : BoundedContinuousFunction Joining.Space ℝ)
+    (J : ProbabilityMeasure Joining.Space)
+    (hs : (J : Measure Joining.Space) (closure (Set.range (fun n => trajectory n x)))ᶜ = 0) :
+    Tendsto (fun n => ∫ y, f (trim (levels n) x (lift (levels n) x y))
+      ∂(J : Measure Joining.Space)) atTop (𝓝 (∫ y, f y ∂(J : Measure Joining.Space))) := by
+  refine tendsto_integral_of_dominated_convergence (fun _ => ‖f‖) ?_
+    (integrable_const _) (fun i => .of_forall fun y => f.norm_coe_le_norm _) ?_
+  · intro n
+    exact (f.continuous.comp ((cts_trim _ x).comp
+      (show Continuous (lift (levels n) x) by unfold lift; fun_prop))).aestronglyMeasurable
+  · have hm : ∀ᵐ y ∂(J : Measure Joining.Space), y ∈ closure (Set.range (fun n => trajectory n x)) :=
+      ae_iff.mpr hs
+    filter_upwards [hm] with y hy
+    have hzero : y 0 = x := by
+      have hcl : IsClosed {w : Joining.Space | w 0 = x} :=
+        isClosed_eq (continuous_apply 0) continuous_const
+      refine closure_minimal ?_ hcl hy
+      rintro _ ⟨k,rfl⟩
+      simp [trajectory]
+    apply (f.continuous.tendsto y).comp
+    refine tendsto_pi_nhds.mpr fun v => ?_
+    refine tendsto_const_nhds.congr' ?_
+    filter_upwards [eventually_ge_atTop v] with n hn
+    by_cases hv : 1 < v
+    · exact (trim_lift (levels n) (fun _ h => (mem_Ioc.mp h).1) x y v
+        (mem_Ioc.mpr ⟨hv,hn⟩)).symm
+    · rcases (show v = 0 ∨ v = 1 by omega) with rfl|rfl
+      · simp [trim,levels,hzero]
+      · rfl
+
+end PairProjection
+
+open PairProjection
+local instance : BorelSpace Space := Pi.borelSpace (X := fun _ : ℕ => Symbolic)
+
+/-- Unique ergodicity of the two-parameter action for all finite lists of speeds already
+identifies the invariant law of the simultaneous infinite trajectory. -/
+theorem trajectory_of_pairs (A : Set ℕ)
+    (h : ∀ (S : Finset ℕ), (∀ v ∈ S, 1 < v) →
+      ContinuousComparison.UniqueOnOrbit symbolicShift 1
+        (fun i : Fin S.card => (S.equivFin.symm i).val - 1) (symbolicOrbit A 0)) :
+    UniqueTrajectory A := by
+  intro J K hj hk hi ht
+  let x := symbolicOrbit A 0
+  apply ProbabilityMeasure.toMeasure_injective
+  refine ext_of_forall_integral_eq_of_IsFiniteMeasure fun f => ?_
+  refine tendsto_nhds_unique (restore x f J hj)
+    ((restore x f K hk).congr' (.of_forall fun n => ?_))
+  let S := levels n
+  obtain ⟨c,hc⟩ := finite_mean S x (h S (fun _ hz => (mem_Ioc.mp hz).1)) f
+  exact (finite_integral S x f K hk ht hc).trans (finite_integral S x f J hj hi hc).symm
+
+end
+end BLMS.Joining
+
+/-!
+# The density results for uniquely ergodic orbit closures
+
+Here uniqueness is required on the specified product orbit closures.
+For a general symbolic sequence these assumptions need not hold.
+-/
+namespace BLMS
+open Filter Finset MeasureTheory Topology Endpoint Joining
+open scoped Classical
+noncomputable section
+
+def UniqueOrbits (A : Set ℕ) : Prop :=
+  ∀ (a : ℕ) (S : Finset ℕ), 0 < a → (∀ v ∈ S, a < v) →
+      ContinuousComparison.UniqueOnOrbit symbolicShift a
+        (fun i : Fin S.card => (S.equivFin.symm i).val - a) (symbolicOrbit A 0)
+
+theorem returns_of_unique {A : Set ℕ} (h : UniqueOrbits A) (J : ProbabilityMeasure Space)
+    (hJ : MeasurePreserving Joining.shift (J : Measure Space) J)
+    (he : Empirical A J) (L b t : ℕ) (hb : 0 < b) :
+    ∀ᵐ y ∂(J : Measure Space), Nonempty (ReturnData A L t (Joining.array L b t y)) := by
+  apply returns_of_tests A J L b t hb
+  intro S U _ hS hU
+  have ha := Nat.mul_pos hb (Nat.factorial_pos L)
+  have hlen : Tendsto (fun N : ℕ => N - 0) atTop atTop := by
+    simp only [Nat.sub_zero]
+    exact tendsto_id
+  refine tests_of_corr (l := fun _ => 0) (r := id) hJ ha hS hU hlen ?_
+  intro F hF
+  exact observed_sub_corr A J _ S hS U hU F hF _ _ hlen (h _ S ha hS) he
+
+theorem kernels_of_unique {A : Set ℕ} {δ : ℝ} (h : UniqueOrbits A)
+    (ha : HasDensity A δ) : Kernels A δ := by
+  obtain ⟨μ,hμ,hp,hs,hm⟩ := symbolic_marginals ha
+  let ν : ProbabilityMeasure Symbolic := ⟨μ,hμ⟩
+  obtain ⟨J,hmar,hJ,he⟩ := empirical_of_unique A ν
+    (trajectory_of_pairs A (fun S hS => h 1 S one_pos hS)) hp hs
+  intro L M _ _ ε hε
+  let β := fun b t => J.map (Joining.row L b t)
+  refine ⟨Mix.period L M,β,Mix.period_pos L M,?_,?_⟩
+  · intro b hb hbM d hd hdL
+    have hw := Mix.period_dvd hb hbM hd hdL
+    have hv := Nat.mul_pos hb (Nat.div_pos
+      (Nat.le_of_dvd (Nat.factorial_pos L) (Nat.dvd_factorial hd hdL)) hd)
+    have ht := hm _ _ _ hv hd (Mix.period_pos L M) hw
+    have eq (t : ℕ) : (β b t : Measure Sample).real (hit d) =
+        (b * (L.factorial / d) : ℕ) * μ.real (clock (b * (L.factorial / d)) ∩ colourAt d t) :=
+      Joining.marginal hmar L b d t hb hd hdL
+    simp only [eq,ht,sub_self,abs_zero]
+    exact hε.le
+  · intro b hb hbM t
+    refine ⟨J.map (Joining.array L b t),
+      Joining.array_ae J L b t _ (returns_of_unique h J hJ he L b t hb),?_⟩
+    intro a d ha hd hl diag
+    have hper := Mix.period_reduce (β (b*(a+d))) hb hbM (Nat.add_pos_left ha _) hl
+      (Joining.periodic hJ (Joining.support hmar hs) L _ (by positivity)) t
+    rw [hper]
+    exact Joining.row_test J L b t a d hl diag
+
+theorem rows_of_unique {A : Set ℕ} {δ : ℝ} (h : UniqueOrbits A)
+    (ha : HasDensity A δ) : RowModels A δ :=
+  rows_of_laws (laws_of_kernels (kernels_of_unique h ha))
+
+theorem theorem_1_2_unique_shifts {A : Set ℕ} (hj : UniqueOrbits A) {δ : ℝ} (ha : HasDensity A δ)
+    (q : ℕ) (hq : 0 < q) (diag : Bool) (hδ : if diag then 1/2 < δ else 0 < δ) :
+    ∃ η : ℝ, 0 < η ∧ ∀ᶠ N : ℕ in atTop, Many η (Multipliers A diag q N η) := by
+  cases diag
+  · exact multipliers_off hδ (rows_of_unique hj ha) q hq
+  · exact multipliers_full hδ (rows_of_unique hj ha) q hq
+
+theorem theorem_1_3_unique_shifts {A : Set ℕ} (hj : UniqueOrbits A) {δ : ℝ}
+    (ha : HasDensity A δ) (hδ : 1/3 < δ) :
+    ∃ η : ℝ, 0 < η ∧ ∃ H₀ : ℕ, 0 < H₀ ∧ ∀ H N : ℕ, H₀ ≤ H → H ≤ N →
+      Many η (WeightedPairs A H N η) :=
+  rectangular hδ (rows_of_unique hj ha)
+
+theorem theorem_1_3_uniform_unique_shifts {δ : ℝ} (hδ : 1/3 < δ) :
+    ∃ η : ℝ, 0 < η ∧ ∃ N₀ : ℕ, 0 < N₀ ∧ ∀ N : ℕ, N₀ ≤ N →
+      ∀ A : Set ℕ, UniqueOrbits A → HasDensity A δ → Many η (WeightedPairs A N N η) := by
+  obtain ⟨η,hη,n,hn,h⟩ := square hδ
+  exact ⟨η,hη,n,hn, fun N hN A hj hA => h N hN A (rows_of_unique hj hA)⟩
+
+/-- The existence of the density limit need not be assumed separately. -/
+theorem density_results_of_unique (A : Set ℕ) (hu : UniqueOrbits A) :
+    (∀ q : ℕ, 0 < q → ∀ diag : Bool,
+      (if diag then 1/2 < banachLogDensity A else 0 < banachLogDensity A) →
+      ∃ η : ℝ, 0 < η ∧ ∀ᶠ N : ℕ in atTop, Many η (Multipliers A diag q N η)) ∧
+    (1/3 < banachLogDensity A →
+      ∃ η : ℝ, 0 < η ∧ ∃ H₀ : ℕ, 0 < H₀ ∧ ∀ H N : ℕ, H₀ ≤ H → H ≤ N →
+        Many η (WeightedPairs A H N η)) :=
+  ⟨theorem_1_2_unique_shifts hu (hasDensity_banachLogDensity A),
+    theorem_1_3_unique_shifts hu (hasDensity_banachLogDensity A)⟩
+
+end
+end BLMS
+
+
+/-!
+# Weighted Host–Kra estimates and replacement of observables
+
+The interval van der Corput inequality, seminorm laws and weighted estimate
+are from the earlier formalisation WeightedSumsets_Complete.lean. The last
+section gives finite telescoping and replacement over natural intervals
+with arbitrary left endpoints.
+-/
+
+/-! ## Van Der Corput -/
+
+namespace Weighted
+
+open Finset Filter
+open scoped Topology InnerProductSpace
+
+/-! Interval van der Corput inequality in a real inner product space.
+The translates cost at most twice the displacement, independent of the
+left endpoint. No completeness or stationarity assumption is needed. -/
+
+private theorem vdc_translate {V : Type*} [NormedAddCommGroup V] (v : ℤ → V)
+    (hv : ∀ n, ‖v n‖ ≤ 1) (l r : ℤ) (hl : l ≤ r) (j : ℕ) :
+    ‖(∑ n ∈ Ico l r, v (n+j)) - ∑ n ∈ Ico l r, v n‖ ≤ 2*(j:ℝ) := by
+  have join (a b c : ℤ) (hab : a ≤ b) (hbc : b ≤ c) :
+      (∑ n ∈ Ico a b, v n) + ∑ n ∈ Ico b c, v n = ∑ n ∈ Ico a c, v n := by
+    rw [← sum_union (Ico_disjoint_Ico_consecutive a b c), Ico_union_Ico_eq_Ico hab hbc]
+  have ends (x : ℤ) : ‖∑ n ∈ Ico x (x+j), v n‖ ≤ (j:ℝ) := by
+    apply (norm_sum_le_of_le _ (n := fun _ => (1:ℝ)) (fun i _ => hv i)).trans
+    simp [Int.card_Ico]
+  rw [sum_Ico_add']
+  have he : (∑ n ∈ Ico (l+j) (r+j), v n) - ∑ n ∈ Ico l r, v n =
+      (∑ n ∈ Ico r (r+j), v n) - ∑ n ∈ Ico l (l+j), v n := by
+    rw [sub_eq_sub_iff_add_eq_add, add_comm, join l (l+j) (r+j) (by omega) (by omega),
+      add_comm (∑ n ∈ Ico r (r+j), v n), join l r (r+j) hl (by omega)]
+  rw [he,two_mul]
+  exact (norm_sub_le _ _).trans (add_le_add (ends r) (ends l))
+
+variable {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℝ H]
+
+omit [InnerProductSpace ℝ H] in
+private theorem vdc_cauchy (f : ℤ → H) (F : Finset ℤ) :
+    ‖∑ n ∈ F, f n‖^2 ≤ (F.card:ℝ) * ∑ n ∈ F, ‖f n‖^2 := by
+  apply (pow_le_pow_left₀ (norm_nonneg _) (norm_sum_le F f) 2).trans
+  simpa using sum_mul_sq_le_sq_mul_sq F (fun _ => (1:ℝ)) (fun n => ‖f n‖)
+
+private theorem vdc_average_shift (v : ℤ → H) (hv : ∀ n, ‖v n‖ ≤ 1)
+    (l r : ℤ) (hl : l ≤ r) (K : ℕ) :
+    (K:ℝ) * ‖∑ n ∈ Ico l r, v n‖ ≤
+      2 * (K:ℝ)^2 + ‖∑ n ∈ Ico l r, ∑ i ∈ range K, v (n+i)‖ := by
+  let S := ∑ n ∈ Ico l r, v n
+  let T (i : ℕ) := ∑ n ∈ Ico l r, v (n+i)
+  have ht : ‖(∑ i ∈ range K, T i) - K • S‖ ≤ 2*(K:ℝ)^2 := by
+    have h0 : (∑ _i ∈ range K, S) = K • S := by simp
+    rw [← h0, ← sum_sub_distrib]
+    apply (norm_sum_le_of_le _ (n := fun _ => 2*(K:ℝ)) ?_).trans
+    · simp only [sum_const,card_range,nsmul_eq_mul]
+      exact le_of_eq (by ring)
+    intro i hi
+    exact (vdc_translate v hv l r hl i).trans
+      (mul_le_mul_of_nonneg_left (by exact_mod_cast (mem_range.mp hi).le) (by norm_num))
+  have hh := (norm_le_norm_sub_add (K • S) (∑ i ∈ range K, T i))
+  rw [norm_sub_rev,← Nat.cast_smul_eq_nsmul ℝ K S,norm_smul,Real.norm_natCast] at hh
+  rw [← Nat.cast_smul_eq_nsmul ℝ K S] at ht
+  rw [sum_comm (s := Ico l r)]
+  exact hh.trans (add_le_add_left ht _)
+
+private theorem vdc_corr (v : ℤ → H) (hv : ∀ n, ‖v n‖ ≤ 1)
+    (l r : ℤ) (hl : l ≤ r) (i j : ℕ) (hj : j < i) :
+    (∑ n ∈ Ico l r, ⟪v (n+j), v (n+i)⟫_ℝ) ≤
+    |∑ n ∈ Ico l r, ⟪v (n+(↑(i-j):ℤ)), v n⟫_ℝ| + 2*(j:ℝ) := by
+  let g (n : ℤ) := ⟪v (n+(↑(i-j):ℤ)), v n⟫_ℝ
+  have h (n : ℤ) : ‖g n‖ ≤ 1 := by
+    apply (norm_inner_le_norm _ _).trans
+    exact (mul_le_mul (hv _) (hv _) (norm_nonneg _) zero_le_one).trans_eq (one_mul _)
+  have ht := vdc_translate g h l r hl j
+  have he (n : ℤ) : g (n+j) = ⟪v (n+j), v (n+i)⟫_ℝ := by
+    unfold g
+    rw [show n+(j:ℤ)+(↑(i-j):ℤ) = n+i by omega,real_inner_comm]
+  simp only [Real.norm_eq_abs,he,abs_le] at ht
+  change _ ≤ |∑ n ∈ Ico l r, g n| + _
+  linarith [le_abs_self (∑ n ∈ Ico l r, g n)]
+
+private theorem vdc_energy (v : ℤ → H) (hv : ∀ n, ‖v n‖ ≤ 1)
+    (F : Finset ℤ) (K : ℕ) (d : ℕ → ℝ)
+    (hd : ∀ h ∈ Ioc 0 K, 0 ≤ d h)
+    (hpair : ∀ i < K, ∀ j < i, (∑ n ∈ F, ⟪v (n+j), v (n+i)⟫_ℝ) ≤ d (i-j)) :
+    (∑ n ∈ F, ‖∑ i ∈ range K, v (n+i)‖^2) ≤
+      (K:ℝ) * ((F.card:ℝ) + 2 * ∑ h ∈ Ioc 0 K, d h) := by
+  have hcross (i : ℕ) (hi : i < K) :
+      (∑ n ∈ F, ⟪∑ j ∈ range i, v (n+j), v (n+i)⟫_ℝ) ≤ ∑ h ∈ Ioc 0 K, d h := by
+    simp_rw [sum_inner]
+    rw [sum_comm]
+    apply (sum_le_sum (fun j hj => hpair i hi j (mem_range.mp hj))).trans
+    have hinj : Set.InjOn (fun j => i-j) (range i : Finset ℕ) := by
+      intro a ha b hb he
+      simp only [SetLike.mem_coe,mem_range] at ha hb
+      change i-a = i-b at he
+      omega
+    rw [← sum_image (f := d) hinj]
+    apply sum_le_sum_of_subset_of_nonneg _ (fun h hh _ => hd h hh)
+    intro h hh
+    obtain ⟨j,hj,rfl⟩ := mem_image.mp hh
+    rw [mem_range] at hj
+    exact mem_Ioc.mpr ⟨by omega, by omega⟩
+  suffices ∀ m : ℕ, m ≤ K → (∑ n ∈ F, ‖∑ i ∈ range m, v (n+i)‖^2) ≤
+      (m:ℝ) * ((F.card:ℝ) + 2 * ∑ h ∈ Ioc 0 K, d h) from this K le_rfl
+  intro m
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    intro hm
+    have hdg : (∑ n ∈ F, ‖v (n+m)‖^2) ≤ (F.card:ℝ) := by
+      simpa using (sum_le_sum (s := F) (fun n _ =>
+        pow_le_pow_left₀ (norm_nonneg _) (hv (n+m)) 2))
+    simp only [sum_range_succ,norm_add_sq_real,sum_add_distrib,← mul_sum, Nat.cast_succ]
+    linarith [ih (by omega),hcross m hm]
+
+private theorem vdc_finite (v : ℤ → H) (hv : ∀ n, ‖v n‖ ≤ 1)
+    (l r : ℤ) (hl : l < r) (K : ℕ) (hk : 0 < (K:ℝ)) (c : ℕ → ℝ)
+    (C δ : ℝ) (hC : 0 ≤ C) (hδ : 0 < δ) (hbig : 1 ≤ (K:ℝ)*δ)
+    (hboundary : 2*(K:ℝ) ≤ ((Ico l r).card:ℝ)*δ)
+    (hc : ∀ h ∈ Ioc 0 K, |∑ n ∈ Ico l r, ⟪v (n+(h:ℤ)), v n⟫_ℝ| /
+      ((Ico l r).card:ℝ) ≤ c h + δ)
+    (hmean : (∑ h ∈ Ioc 0 K, c h) / (K:ℝ) ≤ C + δ) :
+    ‖∑ n ∈ Ico l r, v n‖ / ((Ico l r).card:ℝ) ≤ Real.sqrt (2*C + 7*δ) + δ := by
+  let F := Ico l r
+  let M := (F.card:ℝ)
+  have hm : 0 < M := by unfold M F; exact_mod_cast card_pos.mpr (nonempty_Ico.mpr hl)
+  let d (h : ℕ) := (c h + 2*δ)*M
+  have hd (h : ℕ) (hh : h ∈ Ioc 0 K) : 0 ≤ d h := by
+    have h₁ : 0 ≤ c h + δ := (div_nonneg (abs_nonneg _) hm.le).trans (hc h hh)
+    exact mul_nonneg (by linarith) hm.le
+  have hpair (i : ℕ) (hi : i < K) (j : ℕ) (hj : j < i) :
+      (∑ n ∈ F, ⟪v (n+j), v (n+i)⟫_ℝ) ≤ d (i-j) := by
+    apply (vdc_corr v hv l r hl.le i j hj).trans
+    have hcor := (div_le_iff₀ hm).mp (hc (i-j) (mem_Ioc.mpr ⟨by omega,by omega⟩))
+    have hb : 2*(j:ℝ) ≤ M*δ := le_trans
+      (mul_le_mul_of_nonneg_left (by exact_mod_cast (hj.trans hi).le) (by norm_num)) hboundary
+    unfold d
+    linarith
+  have hsum : (∑ h ∈ Ioc 0 K, d h) ≤ (K:ℝ) * (C + 3*δ) * M := by
+    unfold d
+    rw [← sum_mul,sum_add_distrib,sum_const,Nat.card_Ioc,Nat.sub_zero,nsmul_eq_mul]
+    exact mul_le_mul_of_nonneg_right (by linarith [(div_le_iff₀ hk).mp hmean]) hm.le
+  have hcoeff : M + 2 * ∑ h ∈ Ioc 0 K, d h ≤ (K:ℝ)*M*(2*C+7*δ) := by
+    linarith [mul_le_mul_of_nonneg_left hbig hm.le]
+  let S (n : ℤ) := ∑ i ∈ range K, v (n+i)
+  have hbound : ‖∑ n ∈ F, S n‖ ≤ (K:ℝ)*M*Real.sqrt (2*C + 7*δ) := by
+    apply le_of_sq_le_sq _ (by positivity)
+    calc
+      _ ≤ M * ∑ n ∈ F, ‖S n‖^2 := vdc_cauchy S F
+      _ ≤ M * ((K:ℝ)*(M + 2 * ∑ h ∈ Ioc 0 K, d h)) :=
+        mul_le_mul_of_nonneg_left (vdc_energy v hv F K d hd hpair) hm.le
+      _ ≤ M * ((K:ℝ)*((K:ℝ)*M*(2*C+7*δ))) := by gcongr
+      _ = _ := by rw [mul_pow,Real.sq_sqrt (by positivity)]; ring
+  apply (div_le_iff₀ hm).mpr
+  apply le_of_mul_le_mul_left _ hk
+  apply (vdc_average_shift v hv l r hl.le K).trans
+  have hb : 2*(K:ℝ)^2 ≤ (K:ℝ)*(M*δ) := by
+    convert mul_le_mul_of_nonneg_left hboundary hk.le using 1
+    ring
+  exact (add_le_add hb hbound).trans_eq (by ring)
+
+/-- Hilbert van der Corput with an upper bound C for the Cesàro upper
+mean of absolute lag correlations. The intervals need not start at zero.
+The conclusion gives the constant √(2C), in particular zero when C = 0. -/
+theorem van_der_corput (v : ℤ → H) (hv : ∀ n, ‖v n‖ ≤ 1) (l r : ℕ → ℤ)
+    (hlen : Tendsto (fun N => (Finset.Ico (l N) (r N)).card) atTop atTop)
+    (c : ℕ → ℝ)
+    (hc : ∀ h : ℕ, 0 < h → ∀ ε : ℝ, 0 < ε → ∀ᶠ N in atTop,
+      |∑ n ∈ Finset.Ico (l N) (r N), ⟪v (n+h), v n⟫_ℝ| /
+        ((Finset.Ico (l N) (r N)).card : ℝ) ≤ c h + ε)
+    (C : ℝ) (hC : 0 ≤ C)
+    (hmean : ∀ ε : ℝ, 0 < ε → ∀ᶠ K : ℕ in atTop,
+      (∑ h ∈ Finset.Ioc 0 K, c h) / (K:ℝ) ≤ C + ε) :
+    ∀ ε : ℝ, 0 < ε → ∀ᶠ N in atTop, ‖∑ n ∈ Finset.Ico (l N) (r N), v n‖ /
+      ((Finset.Ico (l N) (r N)).card : ℝ) ≤ Real.sqrt (2*C) + ε := by
+  intro ε hε
+  let δ := min (ε^2 / 28) (ε / 2)
+  have hδ : 0 < δ := by unfold δ; positivity
+  have hd₁ : δ ≤ ε^2 / 28 := min_le_left _ _
+  have hd₂ : δ ≤ ε / 2 := min_le_right _ _
+  have ht : Tendsto (fun n : ℕ => (n:ℝ)) atTop atTop := tendsto_natCast_atTop_atTop
+  obtain ⟨K,⟨hk, hbig⟩,havg⟩ := (((eventually_gt_atTop (0:ℕ)).and
+    (ht.eventually (eventually_ge_atTop (1/δ)))).and (hmean δ hδ)).exists
+  have hk' : 0 < (K:ℝ) := by exact_mod_cast hk
+  have hcorr : ∀ᶠ N in atTop, ∀ h ∈ Ioc 0 K,
+      |∑ n ∈ Ico (l N) (r N), ⟪v (n+h), v n⟫_ℝ| /
+        ((Ico (l N) (r N)).card : ℝ) ≤ c h + δ :=
+    (eventually_all_finset _).mpr (fun h hh => hc h (mem_Ioc.mp hh).1 δ hδ)
+  filter_upwards [hcorr, hlen.eventually (eventually_gt_atTop 0),
+    (ht.comp hlen).eventually (eventually_ge_atTop (2*(K:ℝ)/δ))] with N hco hlen' hb
+  have hlt := nonempty_Ico.mp (card_pos.mp hlen')
+  apply (vdc_finite v hv (l N) (r N) hlt K hk' c C δ hC hδ
+    ((div_le_iff₀ hδ).mp hbig) ((div_le_iff₀ hδ).mp hb) hco havg).trans
+  have hs : Real.sqrt (2*C + 7*δ) ≤ Real.sqrt (2*C) + ε/2 := by
+    apply le_of_sq_le_sq _ (by positivity)
+    rw [Real.sq_sqrt (by positivity),add_sq,Real.sq_sqrt (by positivity)]
+    linarith [mul_nonneg (Real.sqrt_nonneg (2*C)) hε.le]
+  linarith
+
+private theorem vdc_limsup (f : ℕ → ℝ) (hf : ∀ n, 0 ≤ f n ∧ f n ≤ 1) :
+    0 ≤ limsup f atTop ∧ limsup f atTop ≤ 1 ∧
+    ∀ δ : ℝ, 0 < δ → ∀ᶠ n in atTop, f n ≤ limsup f atTop + δ := by
+  have h1 : ∀ᶠ n in atTop, f n ≤ 1 := Eventually.of_forall (fun n => (hf n).2)
+  have h2 := isBoundedUnder_of_eventually_le h1
+  refine ⟨le_limsup_of_le h2 ?_, limsup_le_of_le
+    (isCoboundedUnder_le_of_le atTop (fun n => (hf n).1)) h1, ?_⟩
+  · intro b hb
+    obtain ⟨n,hn⟩ := hb.exists
+    exact (hf n).1.trans hn
+  intro δ hδ
+  exact (eventually_lt_of_limsup_lt (lt_add_of_pos_right _ hδ) h2).mono (fun _ h => h.le)
+
+/-- The double limsup inequality in the interval form. -/
+theorem van_der_corput_limsup (v : ℤ → H) (hv : ∀ n, ‖v n‖ ≤ 1)
+    (l r : ℕ → ℤ)
+    (hlen : Tendsto (fun N => (Ico (l N) (r N)).card) atTop atTop) :
+    limsup (fun N => (‖∑ n ∈ Ico (l N) (r N), v n‖ /
+      ((Ico (l N) (r N)).card : ℝ))^2) atTop ≤
+    2 * limsup (fun K : ℕ =>
+      (∑ h ∈ Ioc 0 K, limsup (fun N =>
+        |∑ n ∈ Ico (l N) (r N), ⟪v (n+h), v n⟫_ℝ| /
+          ((Ico (l N) (r N)).card : ℝ)) atTop) / (K:ℝ)) atTop := by
+  let F (n : ℕ) := Ico (l n) (r n)
+  let g (h N : ℕ) := |∑ n ∈ F N, ⟪v (n+h), v n⟫_ℝ| / ((F N).card:ℝ)
+  let c (h : ℕ) := limsup (g h) atTop
+  have hg (h N : ℕ) : 0 ≤ g h N ∧ g h N ≤ 1 := by
+    unfold g
+    refine ⟨by positivity,div_le_one_of_le₀ ?_ (by positivity)⟩
+    apply (abs_sum_le_sum_abs _ _).trans
+    apply (sum_le_card_nsmul _ _ (1:ℝ) ?_).trans
+    · simp
+    intro n _
+    exact (abs_real_inner_le_norm _ _).trans
+      ((mul_le_mul (hv _) (hv _) (norm_nonneg _) zero_le_one).trans_eq (one_mul _))
+  have hc (h : ℕ) := vdc_limsup (g h) (hg h)
+  let d (K : ℕ) := (∑ h ∈ Ioc 0 K, c h) / (K:ℝ)
+  let C := limsup d atTop
+  have hd (K : ℕ) : 0 ≤ d K ∧ d K ≤ 1 := by
+    unfold d
+    refine ⟨div_nonneg (sum_nonneg (fun h _ => (hc h).1)) (by positivity),
+      div_le_one_of_le₀ ?_ (by positivity)⟩
+    simpa [Nat.card_Ioc] using sum_le_card_nsmul (Ioc 0 K) c (1:ℝ) (fun h _ => (hc h).2.1)
+  have hC := vdc_limsup d hd
+  let u (N : ℕ) := ‖∑ n ∈ F N, v n‖ / ((F N).card:ℝ)
+  have hu : ∀ δ : ℝ, 0 < δ → ∀ᶠ N in atTop, u N ≤ Real.sqrt (2*C) + δ :=
+    van_der_corput v hv l r hlen c (fun h _ => (hc h).2.2) C hC.1 hC.2.2
+  change limsup (fun N => (u N)^2) atTop ≤ 2*C
+  apply le_of_forall_pos_le_add
+  intro ε hε
+  have hlt : Real.sqrt (2*C) < Real.sqrt (2*C+ε) :=
+    Real.sqrt_lt_sqrt (mul_nonneg (by norm_num) hC.1) (by linarith)
+  apply limsup_le_of_le (isCoboundedUnder_le_of_le atTop (fun n => sq_nonneg (u n)))
+  filter_upwards [hu _ (sub_pos.mpr hlt)] with n hn
+  rw [add_sub_cancel] at hn
+  exact (pow_le_pow_left₀ (by unfold u; positivity) hn 2).trans_eq
+    (Real.sq_sqrt ((mul_nonneg (by norm_num) hC.1).trans (le_add_of_nonneg_right hε.le)))
+
+end Weighted
+
+/-! ## Weighted Estimate -/
+
+namespace Weighted.HostKra
+open Filter MeasureTheory Finset
+open scoped InnerProductSpace Topology
+noncomputable section
+
+/-- Real measurable observables with pointwise absolute value at most one. -/
+structure Obs (X : Type*) [MeasurableSpace X] where
+  val : X → ℝ
+  meas : Measurable val
+  bound : ∀ x, |val x| ≤ 1
+
+variable {X : Type*} [MeasurableSpace X] {μ : Measure X} [IsProbabilityMeasure μ]
+  {ι : Type*}
+
+instance : CoeFun (Obs X) (fun _ => X → ℝ) := ⟨Obs.val⟩
+
+structure Action (μ : Measure X) where
+  op : ℤ → (X ≃ᵐ X)
+  preserve : ∀ n, MeasurePreserving (op n) μ μ
+  zero : ∀ x, op 0 x = x
+  add : ∀ m n x, op (m+n) x = op m (op n x)
+
+variable (T : Action μ)
+
+def shift (n : ℤ) (f : Obs X) : Obs X :=
+  ⟨fun x => f (T.op n x), f.meas.comp (T.preserve n).measurable, fun _ => f.bound _⟩
+
+def diff (n : ℤ) (f : Obs X) : Obs X :=
+  ⟨fun x => f x * f (T.op n x), f.meas.mul (shift T n f).meas, fun x => by
+    rw [abs_mul]
+    exact (mul_le_of_le_one_left (abs_nonneg _) (f.bound _)).trans (f.bound _)⟩
+
+/-- Abstract seminorm input. Only nonnegativity, the integral bound at order
+one, translation invariance, and the usual positive-lag recursion are needed. -/
+structure Laws (u : ℕ → Obs X → ℝ) : Prop where
+  nonneg : ∀ j f, 0 ≤ u j f
+  base : ∀ f, |∫ x, (f : Obs X) x ∂μ| ≤ u 1 f
+  invariant : ∀ j n f, u j (shift T n f) = u j f
+  recursion : ∀ j : ℕ, 0 < j → ∀ f : Obs X, Tendsto
+    (fun K : ℕ => (∑ h ∈ Ioc 0 K, (u j (diff T h f))^(2^j)) / K)
+      atTop (𝓝 ((u (j+1) f)^(2^(j+1))))
+
+variable (μ) in
+def vec (f : Obs X) : Lp ℝ 2 μ :=
+  (MemLp.of_bound f.meas.aestronglyMeasurable 1 (Eventually.of_forall
+    (fun x => by rw [Real.norm_eq_abs]; exact f.bound x)) : MemLp f.val 2 μ).toLp f.val
+
+theorem vec_inner (f g : Obs X) :
+    ⟪vec μ f, vec μ g⟫_ℝ = ∫ x, f x * g x ∂μ := by
+  rw [L2.inner_def]
+  apply integral_congr_ae
+  have hf : (vec μ f : X → ℝ) =ᵐ[μ] f.val := MemLp.coeFn_toLp _
+  have hg : (vec μ g : X → ℝ) =ᵐ[μ] g.val := MemLp.coeFn_toLp _
+  filter_upwards [hf, hg] with x hx hy
+  rw [Real.inner_apply, hx, hy]
+
+theorem vec_bound (f : Obs X) : ‖vec μ f‖ ≤ 1 := by
+  have h : ‖vec μ f‖^2 ≤ (1:ℝ) := by
+    rw [← real_inner_self_eq_norm_sq, vec_inner]
+    have hi : Integrable (fun x => f x * f x) μ := by
+      refine Integrable.of_bound (f.meas.mul f.meas).aestronglyMeasurable 1 ?_
+      refine Eventually.of_forall fun x => ?_
+      rw [Real.norm_eq_abs, abs_mul]
+      exact (mul_le_of_le_one_left (abs_nonneg _) (f.bound _)).trans (f.bound _)
+    have hle := integral_mono hi (integrable_const (1:ℝ)) (fun x => by
+      change f x * f x ≤ (1 : ℝ)
+      exact (le_abs_self _).trans (by
+        rw [abs_mul]
+        exact (mul_le_of_le_one_left (abs_nonneg _) (f.bound _)).trans (f.bound _)))
+    simpa using hle
+  nlinarith
+
+def row (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X) (n : ℤ) : Obs X :=
+  ⟨fun x => ∏ i ∈ S, g i (T.op (c i * n) x),
+    S.measurable_prod (fun i _ => (shift T (c i * n) (g i)).meas),
+    fun x => by
+      rw [abs_prod]
+      exact prod_le_one₀ (fun _ _ => abs_nonneg _) (fun i _ => (g i).bound _)⟩
+
+def terms (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X) (b : ℤ → ℝ) (n : ℤ) :
+    Lp ℝ 2 μ := b n • vec μ (row T S c g n)
+
+def dObs (c : ι → ℤ) (g : ι → Obs X) (h : ℕ) (i : ι) := diff T (c i * h) (g i)
+
+def dWeight (b : ℤ → ℝ) (h : ℕ) (n : ℤ) := b (n + h) * b n
+
+private theorem dWeight_bound {b : ℤ → ℝ} (hb : ∀ n, |b n| ≤ 1) (h : ℕ) :
+    ∀ n, |dWeight b h n| ≤ 1 := by
+  intro n
+  rw [dWeight, abs_mul]
+  exact (mul_le_of_le_one_left (abs_nonneg _) (hb _)).trans (hb _)
+
+theorem lag [DecidableEq ι] (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X)
+    (b : ℤ → ℝ) (h : ℕ) (n : ℤ) {j : ι} (hj : j ∈ S) :
+    ⟪terms T S c g b (n+h), terms T S c g b n⟫_ℝ =
+    ⟪terms T (S.erase j) (fun i => c i - c j) (dObs T c g h) (dWeight b h) n,
+      vec μ (dObs T c g h j)⟫_ℝ := by
+  unfold terms
+  rw [real_inner_smul_left, real_inner_smul_right, real_inner_smul_left, vec_inner, vec_inner,
+    dWeight, mul_assoc]
+  congr 2
+  rw [← (T.preserve (-(c j * n))).integral_comp']
+  apply integral_congr_ae
+  refine Eventually.of_forall fun x => ?_
+  let p (i : ι) := dObs T c g h i (T.op ((c i - c j) * n) x)
+  change (∏ i ∈ S, g i (T.op (c i * (n+h)) (T.op (-(c j * n)) x))) *
+    (∏ i ∈ S, g i (T.op (c i * n) (T.op (-(c j * n)) x))) =
+    (∏ i ∈ S.erase j, p i) * dObs T c g h j x
+  rw [← prod_mul_distrib, show dObs T c g h j x = p j by simp [p, T.zero],
+    prod_erase_mul _ _ hj]
+  apply prod_congr rfl
+  intro i _
+  change _ = g i (T.op ((c i - c j) * n) x) *
+    g i (T.op (c i * h) (T.op ((c i - c j) * n) x))
+  rw [← T.add, ← T.add, ← T.add, mul_comm (g i _)]
+  ring_nf
+
+variable {u : ℕ → Obs X → ℝ}
+
+omit [IsProbabilityMeasure μ] in
+private theorem diff_symm (hu : Laws T u) (j : ℕ) (f : Obs X) (n : ℤ) :
+    u j (diff T (-n) f) = u j (diff T n f) := by
+  have he : diff T (-n) f = shift T (-n) (diff T n f) := by
+    have hv : (diff T (-n) f).val = (shift T (-n) (diff T n f)).val := by
+      funext x
+      change f x * f (T.op (-n) x) = f (T.op (-n) x) * f (T.op n (T.op (-n) x))
+      rw [← T.add, add_neg_cancel, T.zero, mul_comm]
+    exact Obs.mk.injEq .. |>.mpr hv
+  rw [he, hu.invariant]
+
+private theorem avg_pow (q K : ℕ) (hK : 0 < K) (f : ℕ → ℝ) (hf : ∀ h, 0 ≤ f h) :
+    ((∑ h ∈ Ioc 0 K, f h) / K)^q ≤ (∑ h ∈ Ioc 0 K, f h ^ q) / K := by
+  have hw : ∑ _h ∈ Ioc 0 K, (K : ℝ)⁻¹ = 1 := by
+    simp [Nat.card_Ioc, hK.ne']
+  have ha := (convexOn_pow (𝕜 := ℝ) q).map_sum_le (w := fun _ => (K : ℝ)⁻¹)
+    (p := f) (fun _ _ => by positivity) hw (fun h _ => hf h)
+  simpa only [smul_eq_mul, ← div_eq_inv_mul, Finset.sum_div] using ha
+
+omit [IsProbabilityMeasure μ] in
+/-- Jensen and the positive-lag recursion. Filling in the omitted lags
+costs at most |c|, including when the speed is negative. -/
+theorem lag_mean (hu : Laws T u) (j : ℕ) (hj : 0 < j) (f : Obs X)
+    (c : ℤ) (hc : c ≠ 0) (D : ℝ) (hD : 0 < D) (ε : ℝ) (hε : 0 < ε) :
+    ∀ᶠ K : ℕ in atTop, (∑ h ∈ Ioc 0 K, D * u j (diff T (c * h) f)) / K ≤
+      D * c.natAbs * (u (j+1) f)^2 + ε := by
+  let m := c.natAbs
+  let w (n : ℕ) := u j (diff T n f)
+  let F (h : ℕ) := u j (diff T (c * h) f)
+  let a := u (j+1) f
+  let q := 2^j
+  have hq : q ≠ 0 := by unfold q; positivity
+  have hm : 0 < m := Int.natAbs_pos.mpr hc
+  have he (h : ℕ) : F h = w (m*h) := by
+    unfold F w m
+    rw [Nat.cast_mul]
+    rcases Int.natAbs_eq c with h' | h'
+    · exact congrArg (fun z => u j (diff T (z * h) f)) h'
+    · exact (congrArg (fun z => u j (diff T (z * h) f)) h').trans (by
+        rw [neg_mul, diff_symm T hu])
+  have ha : Tendsto (fun K : ℕ => (∑ h ∈ Ioc 0 (m*K), w h ^ q) / ((m*K : ℕ) : ℝ))
+      atTop (𝓝 ((a^2)^q)) := by
+    rw [← pow_mul, show 2*q = 2^(j+1) by unfold q; rw [pow_succ, mul_comm]]
+    exact (hu.recursion j hj f).comp
+      (tendsto_atTop_mono (fun n => Nat.le_mul_of_pos_left n hm) tendsto_id)
+  have hs : (a^2)^q < (a^2 + ε / (D*m))^q :=
+    pow_lt_pow_left₀ (lt_add_of_pos_right _ (by positivity)) (sq_nonneg _) hq
+  filter_upwards [ha.eventually_lt_const hs, eventually_gt_atTop 0] with K hk hK
+  have hsum : (∑ h ∈ Ioc 0 K, F h ^ q) ≤ ∑ n ∈ Ioc 0 (m*K), w n ^ q := by
+    have hinj : Function.Injective (fun h : ℕ => m*h) :=
+      fun _ _ => Nat.eq_of_mul_eq_mul_left hm
+    calc
+      _ = ∑ n ∈ (Ioc 0 K).image (fun h => m*h), w n ^ q := by
+        rw [sum_image hinj.injOn]
+        simp_rw [he]
+      _ ≤ _ := by
+        refine sum_le_sum_of_subset_of_nonneg ?_ (fun _ _ _ => pow_nonneg (hu.nonneg _ _) _)
+        intro n hn
+        obtain ⟨h, hh, rfl⟩ := mem_image.mp hn
+        obtain ⟨h₁, h₂⟩ := mem_Ioc.mp hh
+        exact mem_Ioc.mpr ⟨Nat.mul_pos hm h₁, Nat.mul_le_mul_left m h₂⟩
+  let z := a^2 + ε / (D*m)
+  have hz : 0 < z := by unfold z; positivity
+  have hb : (∑ h ∈ Ioc 0 K, F h) / (K:ℝ) ≤ (m:ℝ)*z := by
+    have hn : 0 ≤ (∑ h ∈ Ioc 0 K, F h) / (K:ℝ) :=
+      div_nonneg (sum_nonneg fun _ _ => hu.nonneg _ _) (Nat.cast_nonneg _)
+    apply (pow_le_pow_iff_left₀ hn (by positivity) hq).mp
+    calc
+      _ ≤ (∑ h ∈ Ioc 0 K, F h ^ q) / K := avg_pow q K hK F (fun _ => hu.nonneg _ _)
+      _ ≤ (∑ n ∈ Ioc 0 (m*K), w n ^ q) / K := div_le_div_of_nonneg_right hsum (by positivity)
+      _ = (m:ℝ)*((∑ n ∈ Ioc 0 (m*K), w n ^ q) / ((m*K : ℕ) : ℝ)) := by
+        rw [Nat.cast_mul]
+        field_simp
+      _ ≤ (m:ℝ)*z^q := mul_le_mul_of_nonneg_left hk.le (by positivity)
+      _ ≤ _ := by
+        rw [mul_pow]
+        apply mul_le_mul_of_nonneg_right _ (by positivity)
+        exact le_self_pow₀ (by exact_mod_cast hm : (1:ℝ) ≤ m) hq
+  change (∑ h ∈ Ioc 0 K, D * F h) / K ≤ D * m * a^2 + ε
+  rw [← mul_sum, mul_div_assoc]
+  apply (mul_le_mul_of_nonneg_left hb hD.le).trans
+  unfold z
+  exact le_of_eq (by field_simp)
+
+variable (l r : ℕ → ℤ)
+  (hlen : Tendsto (fun N => (Finset.Ico (l N) (r N)).card) atTop atTop)
+
+/-- Upper bound on a normalized Hilbert sum. The constant is chosen before
+the observable family and the weights. -/
+def Estimate (A : ℝ) (S : Finset ι) (c : ι → ℤ) (i : ι) (u : ℕ → Obs X → ℝ) : Prop :=
+  ∃ D : ℝ, 0 < D ∧ D ≤ 2*A ∧ ∀ (g : ι → Obs X) (b : ℤ → ℝ), (∀ n, |b n| ≤ 1) →
+    ∀ ε : ℝ, 0 < ε → ∀ᶠ N in atTop,
+      ‖∑ n ∈ Ico (l N) (r N), terms T S c g b n‖ / ((Ico (l N) (r N)).card : ℝ) ≤
+        D * u (S.card + 1) (g i) + ε
+
+private theorem one_lag (hu : Laws T u) (c : ι → ℤ) (i : ι) (g : ι → Obs X)
+    (b : ℤ → ℝ) (hb : ∀ n, |b n| ≤ 1) (h : ℕ) (J : Finset ℤ) :
+    |∑ n ∈ J, ⟪terms T {i} c g b (n+h), terms T {i} c g b n⟫_ℝ| / (J.card : ℝ) ≤
+    u 1 (dObs T c g h i) := by
+  classical
+  have hrow (n : ℤ) : |⟪terms T {i} c g b (n+h), terms T {i} c g b n⟫_ℝ| ≤
+      u 1 (dObs T c g h i) := by
+    rw [lag T _ c g b h n (mem_singleton_self i), terms, real_inner_smul_left, vec_inner, abs_mul]
+    refine (mul_le_of_le_one_left (abs_nonneg _) (dWeight_bound hb h n)).trans ?_
+    simpa [row] using hu.base (dObs T c g h i)
+  by_cases hz : J.card = 0
+  · simpa only [hz, Nat.cast_zero, div_zero] using hu.nonneg 1 (dObs T c g h i)
+  apply (div_le_iff₀ (by positivity : (0:ℝ) < J.card)).mpr
+  apply (abs_sum_le_sum_abs _ _).trans
+  simpa [mul_comm] using sum_le_sum (s := J) (fun n _ => hrow n)
+
+private theorem many_lag [DecidableEq ι] (S : Finset ι) (c : ι → ℤ)
+    (g : ι → Obs X) (b : ℤ → ℝ) (h : ℕ) (J : Finset ℤ) {j : ι} (hj : j ∈ S) :
+    |∑ n ∈ J, ⟪terms T S c g b (n+h), terms T S c g b n⟫_ℝ| ≤
+      ‖∑ n ∈ J, terms T (S.erase j) (fun i => c i - c j) (dObs T c g h) (dWeight b h) n‖ := by
+  simp_rw [fun n => lag T S c g b h n hj]
+  rw [← sum_inner]
+  exact (abs_real_inner_le_norm _ _).trans
+    (mul_le_of_le_one_right (norm_nonneg _) (vec_bound _))
+
+include hlen in
+/-- Weighted seminorm bound on arbitrary diverging intervals. The speeds
+may have either sign. The bound holds with any one retained index. -/
+theorem weighted_estimate (hu : Laws T u) (S : Finset ι) (c : ι → ℤ)
+    (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S) (i : ι) (hi : i ∈ S)
+    (A : ℝ) (hone : 1 ≤ A) (ha₀ : ∀ j ∈ S, ((c j).natAbs : ℝ) ≤ A)
+    (ha₁ : ∀ j ∈ S, ∀ k ∈ S, ((c j - c k).natAbs : ℝ) ≤ A) :
+    Estimate T l r A S c i u := by
+  classical
+  induction S using Finset.strongInductionOn generalizing c with
+  | _ S ih =>
+    have hs : 0 < S.card := card_pos.mpr ⟨i,hi⟩
+    have step : ∃ D : ℝ, 0 < D ∧ D ≤ 2*A ∧ ∀ (g : ι → Obs X) (b : ℤ → ℝ), (∀ n, |b n| ≤ 1) →
+        ∀ h : ℕ, 0 < h → ∀ ε : ℝ, 0 < ε → ∀ᶠ N in atTop,
+          |∑ n ∈ Ico (l N) (r N), ⟪terms T S c g b (n+h), terms T S c g b n⟫_ℝ| /
+          ((Ico (l N) (r N)).card : ℝ) ≤ D * u S.card (dObs T c g h i) + ε := by
+      by_cases hj : ∃ j ∈ S, j ≠ i
+      · obtain ⟨j,hj,hn⟩ := hj
+        let a (x : ι) := c x - c j
+        have ha (x : ι) (hx : x ∈ S.erase j) : a x ≠ 0 :=
+          sub_ne_zero.mpr (fun he => (mem_erase.mp hx).1 (hdis (mem_of_mem_erase hx) hj he))
+        have had : Set.InjOn a (S.erase j) := by
+          intro x hx y hy he
+          exact hdis (mem_of_mem_erase hx) (mem_of_mem_erase hy) (sub_left_inj.mp he)
+        have ha₀' : ∀ x ∈ S.erase j, ((a x).natAbs : ℝ) ≤ A :=
+          fun x hx => ha₁ x (mem_of_mem_erase hx) j hj
+        have ha₁' : ∀ x ∈ S.erase j, ∀ y ∈ S.erase j, ((a x - a y).natAbs : ℝ) ≤ A := by
+          intro x hx y hy
+          rw [show a x - a y = c x - c y by unfold a; ring]
+          exact ha₁ x (mem_of_mem_erase hx) y (mem_of_mem_erase hy)
+        obtain ⟨D,hD,hDA,hest⟩ := ih (S.erase j) (erase_ssubset hj) a ha had
+          (mem_erase.mpr ⟨hn.symm,hi⟩) ha₀' ha₁'
+        refine ⟨D,hD,hDA,?_⟩
+        intro g b hb h _ ε hε
+        have hl := hest (dObs T c g h) (dWeight b h) (dWeight_bound hb h) ε hε
+        rw [card_erase_of_mem hj, Nat.sub_add_cancel hs] at hl
+        filter_upwards [hl] with N hN
+        exact (div_le_div_of_nonneg_right (many_lag T S c g b h _ hj) (Nat.cast_nonneg _)).trans hN
+      · have eq : S = {i} := eq_singleton_iff_unique_mem.mpr
+          ⟨hi, fun x hx => by_contra fun h => hj ⟨x,hx,h⟩⟩
+        subst S
+        refine ⟨1,one_pos,by linarith,?_⟩
+        intro g b hb h _ ε hε
+        rw [card_singleton, one_mul]
+        exact Eventually.of_forall fun N => (one_lag T hu c i g b hb h _).trans
+          (le_add_of_nonneg_right hε.le)
+    obtain ⟨D,hD,hDA,hstep⟩ := step
+    have hm := Int.natAbs_pos.mpr (hc i hi)
+    have hsize : Real.sqrt (2 * (D * (c i).natAbs)) ≤ 2*A := by
+      apply Real.sqrt_le_iff.mpr
+      refine ⟨by linarith, ?_⟩
+      calc
+        _ ≤ 2 * (2*A*A) := by gcongr; exact ha₀ i hi
+        _ = (2*A)^2 := by ring
+    refine ⟨Real.sqrt (2 * (D * (c i).natAbs)), by positivity, hsize, ?_⟩
+    intro g b hb ε hε
+    have hv (n : ℤ) : ‖terms T S c g b n‖ ≤ 1 := by
+      rw [terms, norm_smul, Real.norm_eq_abs]
+      exact (mul_le_of_le_one_left (norm_nonneg _) (hb n)).trans (vec_bound _)
+    have hh := van_der_corput (terms T S c g b) hv l r hlen
+      (fun h => D * u S.card (dObs T c g h i)) (hstep g b hb)
+      (D * (c i).natAbs * (u (S.card + 1) (g i))^2) (by positivity)
+      (lag_mean T hu S.card hs (g i) (c i) (hc i hi) D hD) ε hε
+    rw [← mul_assoc, Real.sqrt_mul (by positivity), Real.sqrt_sq (hu.nonneg _ _)] at hh
+    exact hh
+
+/-- The genuine L²-valued interval average. -/
+def mean (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X) (b : ℤ → ℝ) (N : ℕ) : Lp ℝ 2 μ :=
+  (((Ico (l N) (r N)).card : ℝ)⁻¹) • ∑ n ∈ Ico (l N) (r N), terms T S c g b n
+
+theorem mean_norm (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X) (b : ℤ → ℝ) (N : ℕ) :
+    ‖mean T l r S c g b N‖ =
+      ‖∑ n ∈ Ico (l N) (r N), terms T S c g b n‖ / ((Ico (l N) (r N)).card : ℝ) := by
+  rw [mean, norm_smul, Real.norm_eq_abs, abs_of_nonneg (by positivity), div_eq_inv_mul]
+
+include hlen in
+private theorem estimate_explicit (hu : Laws T u) (S : Finset ι) (c : ι → ℤ)
+    (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S) (i : ι) (hi : i ∈ S) :
+    Estimate T l r (2 * ((S.sup (fun j => (c j).natAbs) : ℕ) : ℝ)) S c i u := by
+  let M := S.sup (fun j => (c j).natAbs)
+  have hm (j : ι) (hj : j ∈ S) : (c j).natAbs ≤ M := le_sup (f := fun j => (c j).natAbs) hj
+  have hp : 0 < M := lt_of_lt_of_le (Int.natAbs_pos.mpr (hc i hi)) (hm i hi)
+  apply weighted_estimate T l r hlen hu S c hc hdis i hi
+  · exact_mod_cast (show 1 ≤ 2*M by omega)
+  · intro j hj
+    exact_mod_cast (show (c j).natAbs ≤ 2*M by have := hm j hj; omega)
+  · intro j hj k hk
+    exact_mod_cast (show (c j - c k).natAbs ≤ 2*M by
+      have := hm j hj
+      have := hm k hk
+      have := Int.natAbs_sub_le (c j) (c k)
+      omega)
+
+include hlen in
+/-- Weighted estimate with the explicit admissible constant 4 max |cᵢ|. -/
+theorem weighted_bound (hu : Laws T u) (S : Finset ι) (hne : S.Nonempty) (c : ι → ℤ)
+    (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S)
+    (g : ι → Obs X) (b : ℤ → ℝ) (hb : ∀ n, |b n| ≤ 1) :
+    limsup (fun N => ‖mean T l r S c g b N‖) atTop ≤
+      4 * ((S.sup (fun j => (c j).natAbs) : ℕ) : ℝ) * S.inf' hne (fun i => u (S.card+1) (g i)) := by
+  obtain ⟨i, hi, heq⟩ := exists_mem_eq_inf' hne (fun i => u (S.card+1) (g i))
+  obtain ⟨D, _, hD, hest⟩ := estimate_explicit T l r hlen hu S c hc hdis i hi
+  rw [heq]
+  apply le_of_forall_pos_le_add
+  intro ε hε
+  apply limsup_le_of_le (isCoboundedUnder_le_of_eventually_le _
+    (x := (0:ℝ)) (Eventually.of_forall fun _ => norm_nonneg _))
+  filter_upwards [hest g b hb ε hε] with N hN
+  rw [mean_norm]
+  exact hN.trans (add_le_add_left (mul_le_mul_of_nonneg_right (hD.trans_eq (by ring))
+    (hu.nonneg _ _)) _)
+
+include hlen in
+/-- Null seminorm of one factor forces convergence to zero in L². -/
+theorem weighted_null (hu : Laws T u) (S : Finset ι) (c : ι → ℤ)
+    (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S)
+    (g : ι → Obs X) (b : ℤ → ℝ) (hb : ∀ n, |b n| ≤ 1)
+    (i : ι) (hi : i ∈ S) (hz : u (S.card+1) (g i) = 0) :
+    Tendsto (mean T l r S c g b) atTop (𝓝 0) := by
+  obtain ⟨D, _, _, hest⟩ := estimate_explicit T l r hlen hu S c hc hdis i hi
+  apply tendsto_zero_iff_norm_tendsto_zero.mpr
+  refine tendsto_order.mpr ⟨fun _ ha => Eventually.of_forall fun _ =>
+    lt_of_lt_of_le ha (norm_nonneg _), ?_⟩
+  intro ε hε
+  filter_upwards [hest g b hb (ε/2) (by positivity)] with N hN
+  rw [mean_norm]
+  rw [hz, mul_zero, zero_add] at hN
+  exact hN.trans_lt (by linarith)
+
+end
+end Weighted.HostKra
+
+/-! ## Cesàro limits of positive definite sequences -/
+
+namespace Weighted.HostKra
+
+open Filter Finset
+open scoped Topology
+
+/-- Positive definiteness of a real translation-invariant kernel. -/
+def PD (a : ℤ → ℝ) : Prop :=
+  (∀ n : ℤ, a (-n) = a n) ∧ ∀ (n : ℕ) (t : Fin n → ℤ) (c : Fin n → ℝ),
+    0 ≤ ∑ i, ∑ j, c i * c j * a (t j - t i)
+
+variable {a : ℤ → ℝ}
+
+/-- A two-point test bounds every entry by its value at zero. -/
+theorem PD.bound (ha : PD a) (r : ℤ) : |a r| ≤ a 0 := by
+  have lo := ha.2 2 ![0,r] ![1,1]
+  have hi := ha.2 2 ![0,r] ![1,-1]
+  norm_num [Fin.sum_univ_two,ha.1] at lo hi
+  exact abs_le.mpr ⟨by linarith, by linarith⟩
+
+private def energy {n : ℕ} (a : ℤ → ℝ) (t : Fin n → ℤ) (c : Fin n → ℝ) :=
+  ∑ i, ∑ j, c i * c j * a (t j - t i)
+
+private def corr {n : ℕ} (a : ℤ → ℝ) (t : Fin n → ℤ) (c : Fin n → ℝ) (r : ℤ) :=
+  ∑ i, c i * a (r - t i)
+
+private def levels (a : ℤ → ℝ) : Set ℝ :=
+  {p | ∃ (n : ℕ) (t : Fin n → ℤ) (c : Fin n → ℝ), ∑ i, c i = 1 ∧ energy a t c = p}
+
+private theorem lev_ne (a : ℤ → ℝ) : (levels a).Nonempty :=
+  ⟨a 0,1,fun _ => 0,fun _ => 1,by simp,by simp [energy]⟩
+
+private theorem lev_pos (ha : PD a) (x : ℝ) (hx : x ∈ levels a) : 0 ≤ x := by
+  obtain ⟨n,t,c,_,rfl⟩ := hx
+  exact ha.2 n t c
+
+private theorem lower_energy (ha : PD a) {n : ℕ} (t : Fin n → ℤ) (c : Fin n → ℝ) :
+    sInf (levels a) * (∑ i, c i)^2 ≤ energy a t c := by
+  by_cases h : ∑ i, c i = 0
+  · rw [h,zero_pow (by decide : 2 ≠ 0),mul_zero]
+    exact ha.2 n t c
+  apply (le_div_iff₀ (sq_pos_of_ne_zero h)).mp
+  apply csInf_le ⟨0,lev_pos ha⟩
+  refine ⟨n,t,fun i => c i / (∑ i, c i),?_,?_⟩
+  · rw [← sum_div,div_self h]
+  · unfold energy
+    rw [sum_div]
+    refine sum_congr rfl fun i _ => ?_
+    rw [sum_div]
+    refine sum_congr rfl fun j _ => ?_
+    ring
+
+private theorem perturb (ha : PD a) {n : ℕ} (t : Fin n → ℤ) (c : Fin n → ℝ)
+    (hc : ∑ i, c i = 1) (r : ℤ) (d : ℝ) :
+    sInf (levels a) * (d+1)^2 ≤
+      energy a t c + 2*d*corr a t c r + d^2*a 0 := by
+  let t' : Fin (n+1) → ℤ := Fin.cons r t
+  let c' : Fin (n+1) → ℝ := Fin.cons d c
+  have hsum : ∑ i, c' i = d+1 := by simp [c', Fin.sum_univ_succ, hc]
+  have sym (i : Fin n) : a (t i - r) = a (r - t i) := by
+    rw [← ha.1 (t i-r),neg_sub]
+  have hl := lower_energy ha t' c'
+  rw [hsum] at hl
+  refine hl.trans_eq ?_
+  unfold energy corr
+  simp only [t',c',Fin.sum_univ_succ,Fin.cons_zero,Fin.cons_succ,sub_self,sym,sum_add_distrib]
+  have h₁ : ∑ i, d * c i * a (r - t i) = d * ∑ i, c i * a (r - t i) := by
+    simp only [mul_sum,mul_assoc]
+  have h₂ : ∑ i, c i * d * a (r - t i) = d * ∑ i, c i * a (r - t i) := by
+    simp only [mul_comm _ d,mul_sum,mul_assoc]
+  rw [h₁,h₂]
+  ring
+
+/-- Approximation by an affine combination of translates, simultaneously
+at every integer. The coefficients need not be nonnegative. -/
+private theorem near_constant (ha : PD a) {ε : ℝ} (he : 0 < ε) :
+    ∃ (n : ℕ) (t : Fin n → ℤ) (c : Fin n → ℝ), (∑ i, c i) = 1 ∧
+      ∀ r, |corr a t c r - sInf (levels a)| < ε := by
+  have h₀ := (abs_nonneg _).trans (ha.bound 0)
+  have hb := le_csInf (lev_ne a) (lev_pos ha)
+  let d := ε / (a 0 + 1)
+  have hd : 0 < d := by unfold d; positivity
+  have hd' : d^2 * (a 0 + 1) = d * ε := by
+    rw [sq,mul_assoc,show d * (a 0 + 1) = ε from div_mul_cancel₀ _ (by positivity)]
+  obtain ⟨x,⟨n,t,c,hc,rfl⟩,hx⟩ := exists_lt_of_csInf_lt (lev_ne a)
+    (lt_add_of_pos_right _ (sq_pos_of_pos hd))
+  refine ⟨n,t,c,hc,fun r => abs_lt.mpr ⟨?_,?_⟩⟩
+  · apply lt_of_mul_lt_mul_left _ hd.le
+    nlinarith only [perturb ha t c hc r d, hx, hd', mul_nonneg hb (sq_nonneg d), mul_pos hd he]
+  · apply lt_of_mul_lt_mul_left _ hd.le
+    nlinarith only [perturb ha t c hc r (-d), hx, hd', mul_nonneg hb (sq_nonneg d), mul_pos hd he]
+
+private noncomputable def av (a : ℤ → ℝ) (r : ℤ) (K : ℕ) : ℝ :=
+  (∑ i ∈ Ioc 0 K, a ((i:ℤ) + r)) / K
+
+private theorem step_shift (ha : PD a) (r : ℤ) :
+    Tendsto (fun K => av a (r+1) K - av a r K) atTop (𝓝 0) := by
+  rw [tendsto_zero_iff_abs_tendsto_zero]
+  apply squeeze_zero (fun _ => abs_nonneg _) _
+    ((tendsto_const_nhds (x := 2*a 0)).div_atTop tendsto_natCast_atTop_atTop)
+  intro K
+  have hI : Ioc 0 K = Ico 1 (K+1) := by
+    ext i
+    simp only [mem_Ioc,mem_Ico]
+    omega
+  have eq : ∑ i ∈ Ioc 0 K, (a ((i:ℤ) + (r+1)) - a ((i:ℤ) + r)) =
+      a ((K+1:ℕ) + r) - a (1+r) := by
+    rw [hI]
+    have ht := Finset.sum_Ico_sub (fun i : ℕ => a ((i:ℤ) + r)) (Nat.le_add_left 1 K)
+    simpa only [Int.natCast_add,Int.natCast_one,add_right_comm (↑_ : ℤ) 1 r,add_assoc] using ht
+  unfold av
+  rw [← sub_div, ← sum_sub_distrib,eq,abs_div,abs_of_nonneg (by positivity : 0 ≤ (K:ℝ))]
+  apply div_le_div_of_nonneg_right _ (by positivity)
+  exact (abs_sub _ _).trans ((add_le_add (ha.bound _) (ha.bound _)).trans_eq (two_mul _).symm)
+
+private theorem shift_zero (ha : PD a) (r : ℤ) :
+    Tendsto (fun K => av a r K - av a 0 K) atTop (𝓝 0) := by
+  induction r using Int.induction_on with
+  | zero => simp
+  | succ i ih =>
+    simpa only [sub_add_sub_cancel, zero_add] using (step_shift ha i).add ih
+  | pred i ih =>
+    have h' := ih.sub (step_shift ha (-(i:ℤ)-1))
+    simpa only [sub_add_cancel,sub_sub_sub_cancel_left,sub_zero] using h'
+
+private theorem corr_shift (ha : PD a) {n : ℕ} (t : Fin n → ℤ) (c : Fin n → ℝ)
+    (hc : ∑ i, c i = 1) :
+    Tendsto (fun K => av (corr a t c) 0 K - av a 0 K) atTop (𝓝 0) := by
+  have h := tendsto_finsetSum (f := fun i K => c i * (av a (-t i) K - av a 0 K))
+    (a := fun i => c i * 0) univ (fun i _ => tendsto_const_nhds.mul (shift_zero ha _))
+  simp only [mul_zero,sum_const_zero] at h
+  apply h.congr
+  intro K
+  simp only [mul_sub, sum_sub_distrib,← sum_mul,hc,one_mul]
+  congr 1
+  unfold av corr
+  simp only [add_zero, sub_eq_add_neg, ← mul_div_assoc,← sum_div,mul_sum]
+  rw [sum_comm]
+
+/-- The one-sided Cesàro means of a real positive-definite sequence
+converge to the nonnegative infimum of the affine energies. -/
+theorem pd_mean {a : ℤ → ℝ} (ha : PD a) :
+    ∃ b : ℝ, 0 ≤ b ∧ Tendsto (fun K : ℕ => (∑ h ∈ Finset.Ioc 0 K, a h) / K) atTop (𝓝 b) := by
+  let b := sInf (levels a)
+  refine ⟨b,le_csInf (lev_ne a) (lev_pos ha),Metric.tendsto_nhds.mpr ?_⟩
+  intro ε he
+  obtain ⟨n,t,c,hc,hclose⟩ := near_constant ha (half_pos he)
+  have h := Metric.tendsto_nhds.mp (corr_shift ha t c hc) _ (half_pos he)
+  filter_upwards [h,eventually_gt_atTop 0] with K hK hpos
+  rw [Real.dist_eq,sub_zero] at hK
+  have hk : 0 < (K : ℝ) := by positivity
+  have hmean : |av (corr a t c) 0 K - b| ≤ ε/2 := by
+    unfold av
+    rw [div_sub' hk.ne',abs_div,abs_of_pos hk]
+    apply (div_le_iff₀ hk).mpr
+    have eq : (∑ _i ∈ Ioc 0 K, b) = (K:ℝ) * b := by simp
+    rw [← eq,← sum_sub_distrib]
+    calc
+      _ ≤ ∑ i ∈ Ioc 0 K, |corr a t c ((i:ℤ) + 0) - b| := abs_sum_le_sum_abs _ _
+      _ ≤ ∑ _i ∈ Ioc 0 K, ε/2 := sum_le_sum fun i _ => (hclose _).le
+      _ = _ := by simp [mul_comm]
+  have hgoal : |av a 0 K - b| < ε := by
+    rw [abs_lt] at hK ⊢
+    rw [abs_le] at hmean
+    constructor <;> linarith
+  simpa [Real.dist_eq,av] using hgoal
+
+end Weighted.HostKra
+
+/-! ## PDBase -/
+
+namespace Weighted.HostKra
+
+open Filter MeasureTheory Finset
+open scoped InnerProductSpace
+
+private theorem pd_gram {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
+    (a : ℤ → ℝ) (v : ℤ → V) (h : ∀ i j : ℤ, a (j-i) = ⟪v i, v j⟫_ℝ) : PD a := by
+  constructor
+  · intro n
+    simpa only [zero_sub, sub_zero] using
+      (h n 0).trans ((real_inner_comm _ _).trans (h 0 n).symm)
+  · intro n t c
+    have hp := sq_nonneg ‖∑ i, c i • v (t i)‖
+    rw [← real_inner_self_eq_norm_sq, sum_inner] at hp
+    simp only [inner_sum, real_inner_smul_left, real_inner_smul_right, ← mul_assoc] at hp
+    simpa only [h, mul_comm, mul_assoc, mul_left_comm] using hp
+
+variable {X : Type*} [MeasurableSpace X] {μ : Measure X} [IsProbabilityMeasure μ]
+
+private theorem correlation_inner (T : Action μ) (f : Obs X) (i j : ℤ) :
+    (∫ x, (diff T (j-i) f) x ∂μ) =
+      ⟪vec μ (shift T i f), vec μ (shift T j f)⟫_ℝ := by
+  rw [vec_inner, ← (T.preserve i).integral_comp']
+  apply integral_congr_ae
+  refine Eventually.of_forall fun x => ?_
+  change f (T.op i x) * f (T.op (j-i) (T.op i x)) = f (T.op i x) * f (T.op j x)
+  rw [← T.add, sub_add_cancel]
+
+/-- A correlation sequence is the Gram kernel of the translated observable. -/
+theorem pd_base (T : Action μ) (f : Obs X) :
+    PD (fun h => ∫ x, (diff T h f) x ∂μ) :=
+  pd_gram _ (fun i => vec μ (shift T i f)) (correlation_inner T f)
+
+/-- Subtracting the squared mean corresponds to removing the constant
+component of each translate in L². -/
+theorem pd_center (T : Action μ) (f : Obs X) :
+    PD (fun h => (∫ x, (diff T h f) x ∂μ) - (∫ x, f x ∂μ)^2) := by
+  let one : Obs X := ⟨fun _ => 1, measurable_const, fun _ => by simp⟩
+  let m := ∫ x, f x ∂μ
+  let v (i : ℤ) := vec μ (shift T i f)
+  let u := vec μ one
+  have hu : ⟪u, u⟫_ℝ = 1 := by
+    rw [show u = vec μ one from rfl, vec_inner]
+    simp [one]
+  have hm (i : ℤ) : ⟪v i, u⟫_ℝ = m := by
+    unfold v u
+    rw [vec_inner]
+    simpa [one, shift, m] using (T.preserve i).integral_comp' f.val
+  have hm' (i : ℤ) : ⟪u, v i⟫_ℝ = m := (real_inner_comm _ _).trans (hm i)
+  refine pd_gram _ (fun i => v i - m • u) ?_
+  intro i j
+  change (∫ x, (diff T (j-i) f) x ∂μ) - m^2 = ⟪v i - m • u, v j - m • u⟫_ℝ
+  rw [correlation_inner, inner_sub_left, inner_sub_right, inner_sub_right,
+    real_inner_smul_right, real_inner_smul_left, real_inner_smul_left,
+    real_inner_smul_right, hu, hm, hm']
+  change ⟪v i, v j⟫_ℝ - m^2 = _
+  ring
+
+end Weighted.HostKra
+
+/-! ## Powers -/
+
+namespace Weighted.HostKra
+open Filter MeasureTheory Finset
+open scoped Topology
+noncomputable section
+
+/-- A pointwise limit of Cesàro averages of positive definite kernels
+is positive definite. Each quadratic form is a finite sum. -/
+private theorem pd_mean_limit {u : ℕ → ℤ → ℝ} {g : ℤ → ℝ}
+    (hu : ∀ h, PD (u h))
+    (hg : ∀ t, Tendsto (fun K : ℕ => (∑ h ∈ Ioc 0 K, u h t) / K)
+      atTop (𝓝 (g t))) : PD g := by
+  constructor
+  · intro t
+    apply tendsto_nhds_unique (hg (-t))
+    apply (hg t).congr'
+    filter_upwards with K
+    exact congrArg (· / (K:ℝ)) (sum_congr rfl fun h _ => ((hu h).1 t).symm)
+  intro n t c
+  let m (K : ℕ) (a : ℤ) := (∑ h ∈ Ioc 0 K, u h a) / (K:ℝ)
+  have ht : Tendsto (fun K => ∑ i, ∑ j, c i * c j * m K (t j - t i)) atTop
+      (𝓝 (∑ i, ∑ j, c i * c j * g (t j - t i))) := by
+    refine tendsto_finsetSum _ fun i _ => tendsto_finsetSum _ fun j _ => ?_
+    exact (hg _).const_mul _
+  apply ge_of_tendsto' ht
+  intro K
+  unfold m
+  simp only [← mul_div_assoc, mul_sum, ← sum_div]
+  apply div_nonneg _ (Nat.cast_nonneg _)
+  have h := sum_nonneg (s := Ioc 0 K) (fun h _ => (hu h).2 n t c)
+  rw [sum_comm] at h
+  apply h.trans_eq
+  exact sum_congr rfl fun i _ => sum_comm
+
+variable {X : Type*} [MeasurableSpace X] {μ : Measure X} (T : Action μ)
+
+/-- The order j Host–Kra quantity raised to 2^j, with the integral as
+the order-zero starting value. Convergence of each defining mean is
+proved in `power_rec`. -/
+def power : ℕ → Obs X → ℝ
+  | 0, f => ∫ x, f x ∂μ
+  | n+1, f => limUnder atTop
+      (fun K : ℕ => (∑ h ∈ Ioc 0 K, power n (diff T h f)) / K)
+
+theorem power_zero (f : Obs X) : power T 0 f = ∫ x, f x ∂μ := rfl
+
+private theorem power_diff_commute (s h : ℤ) (f : Obs X) :
+    diff T s (diff T h f) = diff T h (diff T s f) := by
+  have hv : (diff T s (diff T h f)).val = (diff T h (diff T s f)).val := by
+    funext x
+    change (f x * f (T.op h x)) * (f (T.op s x) * f (T.op h (T.op s x))) =
+      (f x * f (T.op s x)) * (f (T.op h x) * f (T.op s (T.op h x)))
+    rw [← T.add,← T.add,add_comm h s]
+    ring
+  exact (Obs.mk.injEq ..).mpr hv
+
+private theorem power_diff_shift (n h : ℤ) (f : Obs X) :
+    diff T h (shift T n f) = shift T n (diff T h f) := by
+  have hv : (diff T h (shift T n f)).val = (shift T n (diff T h f)).val := by
+    funext x
+    change f (T.op n x) * f (T.op n (T.op h x)) =
+      f (T.op n x) * f (T.op h (T.op n x))
+    rw [← T.add,← T.add,add_comm h n]
+  exact (Obs.mk.injEq ..).mpr hv
+
+theorem power_invariant (j : ℕ) (n : ℤ) (f : Obs X) :
+    power T j (shift T n f) = power T j f := by
+  induction j generalizing f with
+  | zero => exact (T.preserve n).integral_comp' f.val
+  | succ j ih =>
+    rw [power,power]
+    simp_rw [power_diff_shift,ih]
+
+variable [IsProbabilityMeasure μ]
+
+/-- At every order and for every observable, the lag sequence is
+positive definite. The induction commutes the two multiplicative
+differences before averaging over the inner lag. -/
+theorem power_pd (j : ℕ) (f : Obs X) :
+    PD (fun h => power T j (diff T h f)) := by
+  induction j generalizing f with
+  | zero => exact pd_base T f
+  | succ j ih =>
+    apply pd_mean_limit (u := fun k h => power T j (diff T h (diff T k f)))
+      (fun k => ih (diff T k f))
+    intro t
+    obtain ⟨b,_,hb⟩ := pd_mean (ih (diff T t f))
+    rw [power,hb.limUnder_eq]
+    apply hb.congr'
+    filter_upwards with K
+    apply congrArg (· / (K:ℝ))
+    exact sum_congr rfl fun k _ => congrArg (power T j) (power_diff_commute T k t f)
+
+theorem power_rec (j : ℕ) (f : Obs X) :
+    Tendsto (fun K : ℕ => (∑ h ∈ Ioc 0 K, power T j (diff T h f)) / (K:ℝ))
+      atTop (𝓝 (power T (j+1) f)) := by
+  obtain ⟨b,_,hb⟩ := pd_mean (power_pd T j f)
+  rw [power,hb.limUnder_eq]
+  exact hb
+
+theorem power_nonneg (j : ℕ) (f : Obs X) : 0 ≤ power T (j+1) f := by
+  obtain ⟨b,hb,ht⟩ := pd_mean (power_pd T j f)
+  rw [power,ht.limUnder_eq]
+  exact hb
+
+end
+end Weighted.HostKra
+
+/-! ## Seminorm -/
+
+namespace Weighted.HostKra
+
+open Filter Finset MeasureTheory
+open scoped Topology
+
+variable {X : Type*} [MeasurableSpace X] {μ : Measure X} [IsProbabilityMeasure μ]
+  (T : Action μ)
+
+/-- The order-j Host–Kra quantity. At order zero use the absolute
+integral, since nonnegativity in Laws also includes the unused index 0. -/
+noncomputable def seminorm (j : ℕ) (f : Obs X) : ℝ :=
+  |power T j f| ^ (1 / 2^j : ℝ)
+
+theorem seminorm_eq (j : ℕ) (hj : 0 < j) (f : Obs X) :
+    seminorm T j f = (power T j f) ^ (1 / 2^j : ℝ) := by
+  cases j with
+  | zero => omega
+  | succ j => rw [seminorm, abs_of_nonneg (power_nonneg T j f)]
+
+theorem seminorm_pow (j : ℕ) (hj : 0 < j) (f : Obs X) :
+    (seminorm T j f) ^ (2^j) = power T j f := by
+  have hnn : 0 ≤ power T j f := by
+    cases j with
+    | zero => omega
+    | succ j => exact power_nonneg T j f
+  rw [seminorm_eq T j hj f, one_div]
+  simpa using Real.rpow_inv_natCast_pow hnn (by positivity : (2:ℕ)^j ≠ 0)
+
+/-- The mean of the centered correlation is nonnegative, which gives
+the order-one bound without any ergodicity assumption. -/
+theorem power_one_ge (f : Obs X) : (∫ x, f x ∂μ)^2 ≤ power T 1 f := by
+  obtain ⟨b, hb, hlim⟩ := pd_mean (pd_center T f)
+  have h : power T 1 f - (∫ x, f x ∂μ)^2 = b := by
+    apply tendsto_nhds_unique _ hlim
+    apply ((power_rec T 0 f).sub_const ((∫ x, f x ∂μ)^2)).congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with K hK
+    simp only [power_zero, sum_sub_distrib, sum_const, Nat.card_Ioc, Nat.sub_zero,
+      nsmul_eq_mul]
+    field_simp
+  exact sub_nonneg.mp (h ▸ hb)
+
+theorem seminorm_laws : Laws T (seminorm T) where
+  nonneg j f := Real.rpow_nonneg (abs_nonneg _) _
+  base f := by
+    have hnn : 0 ≤ seminorm T 1 f := Real.rpow_nonneg (abs_nonneg _) _
+    apply le_of_sq_le_sq _ hnn
+    rw [sq_abs, show (seminorm T 1 f)^2 = power T 1 f by
+      simpa using seminorm_pow T 1 one_pos f]
+    exact power_one_ge T f
+  invariant j n f := by rw [seminorm, power_invariant, seminorm]
+  recursion j hj f := by
+    simp only [seminorm_pow T j hj, seminorm_pow T (j+1) (Nat.succ_pos _)]
+    exact power_rec T j f
+
+/-- Weighted interval estimate with the recursively constructed
+quantities and an explicit constant depending only on the speeds. -/
+theorem weighted_seminorm {ι : Type*} (l r : ℕ → ℤ)
+    (hlen : Tendsto (fun N => (Ico (l N) (r N)).card) atTop atTop)
+    (S : Finset ι) (hne : S.Nonempty) (c : ι → ℤ)
+    (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S)
+    (g : ι → Obs X) (b : ℤ → ℝ) (hb : ∀ n, |b n| ≤ 1) :
+    limsup (fun N => ‖mean T l r S c g b N‖) atTop ≤
+      4 * ((S.sup (fun j => (c j).natAbs) : ℕ) : ℝ) *
+        S.inf' hne (fun i => seminorm T (S.card+1) (g i)) :=
+  weighted_bound T l r hlen (seminorm_laws T) S hne c hc hdis g b hb
+
+end Weighted.HostKra
+
+/-! ## Monotonicity -/
+
+namespace Weighted.HostKra
+open Filter MeasureTheory Finset
+open scoped Topology
+
+variable {X : Type*} [MeasurableSpace X] {μ : Measure X} [IsProbabilityMeasure μ]
+  (T : Action μ)
+
+theorem power_abs_le_one (j : ℕ) (f : Obs X) : |power T j f| ≤ 1 := by
+  induction j generalizing f with
+  | zero =>
+    rw [power_zero,← Real.norm_eq_abs]
+    simpa using norm_integral_le_of_norm_le_const (μ := μ) (f := f.val) (C := (1:ℝ))
+      (Eventually.of_forall (fun x => by rw [Real.norm_eq_abs]; exact f.bound _))
+  | succ j ih =>
+    rw [abs_of_nonneg (power_nonneg T j f)]
+    apply le_of_tendsto' (power_rec T j f)
+    intro K
+    apply div_le_one_of_le₀ _ (by positivity)
+    have ht (h : ℕ) : power T j (diff T h f) ≤ 1 := (le_abs_self _).trans (ih _)
+    simpa [Nat.card_Ioc] using sum_le_sum (s := Ioc 0 K) (fun h _ => ht h)
+
+/-- Jensen applied to one more lag gives monotonicity after the
+appropriate change of exponents. At order zero the integral need
+not itself be nonnegative. -/
+theorem power_succ_ge_sq (j : ℕ) (f : Obs X) :
+    (power T j f)^2 ≤ power T (j+1) f := by
+  induction j generalizing f with
+  | zero => exact power_one_ge T f
+  | succ j ih =>
+    apply le_of_tendsto_of_tendsto ((power_rec T j f).pow 2) (power_rec T (j+1) f)
+    filter_upwards [eventually_gt_atTop 0] with K hk
+    let g (h : ℕ) := power T j (diff T h f)
+    have hav : (∑ h ∈ Ioc 0 K, g h)^2 ≤ (K:ℝ) * ∑ h ∈ Ioc 0 K, (g h)^2 := by
+      simpa [Nat.card_Ioc] using sum_mul_sq_le_sq_mul_sq (Ioc 0 K) (fun _ => (1:ℝ)) g
+    change ((∑ h ∈ Ioc 0 K, g h) / (K:ℝ))^2 ≤ _
+    calc
+      _ ≤ (∑ h ∈ Ioc 0 K, (g h)^2) / (K:ℝ) := by
+        rw [div_pow]
+        field_simp
+        exact hav
+      _ ≤ _ := div_le_div_of_nonneg_right (sum_le_sum (fun _ _ => ih _)) (Nat.cast_nonneg _)
+
+/-- The normalized seminorms are nondecreasing in the order. -/
+theorem seminorm_monotone (f : Obs X) : Monotone (fun j => seminorm T j f) := by
+  apply monotone_nat_of_le_succ
+  intro j
+  have hu := seminorm_laws T
+  have hpow (k : ℕ) : (seminorm T k f)^(2^k) = |power T k f| := by
+    cases k with
+    | zero => simp [seminorm]
+    | succ k =>
+      rw [seminorm_pow T _ (by omega) f,abs_of_nonneg (power_nonneg T k f)]
+  apply (pow_le_pow_iff_left₀ (hu.nonneg j f) (hu.nonneg (j+1) f)
+    (show 2^(j+1) ≠ (0:ℕ) by positivity)).mp
+  rw [seminorm_pow T (j+1) (by omega) f,pow_succ, pow_mul,hpow, sq_abs]
+  exact power_succ_ge_sq T j f
+
+/-- A null seminorm at a higher order can be used for a shorter
+list of distinct speeds. -/
+theorem seminorm_null_of_le {i j : ℕ} (hij : i ≤ j) (f : Obs X)
+    (hz : seminorm T j f = 0) : seminorm T i f = 0 :=
+  le_antisymm (((seminorm_monotone T f) hij).trans_eq hz) ((seminorm_laws T).nonneg _ _)
+
+end Weighted.HostKra
+
+/-! ## Replacing factors in weighted interval averages -/
+
+namespace Weighted.HostKra
+
+open Filter Finset MeasureTheory
+open scoped Topology
+noncomputable section
+
+variable {X : Type*} [MeasurableSpace X] {μ : Measure X} [IsProbabilityMeasure μ]
+  {ι : Type*}
+
+
+/-- The factor 1/2 keeps the difference inside the unit ball. -/
+def halfDiff (f g : Obs X) : Obs X :=
+  ⟨fun x => (f x - g x) / 2, (f.meas.sub g.meas).div_const _, fun x => by
+    rw [abs_div, abs_of_pos (by norm_num : (0:ℝ) < 2)]
+    exact (div_le_iff₀ (by norm_num : (0:ℝ) < 2)).mpr
+      ((abs_sub _ _).trans (by linarith [f.bound x, g.bound x]))⟩
+
+variable (T : Action μ)
+
+/-- The average over the natural interval (l N, r N], including arbitrary
+bounded real weights. The speeds may have either sign. -/
+def natMean (l r : ℕ → ℕ) (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X)
+    (b : ℕ → ℝ) (N : ℕ) : Lp ℝ 2 μ :=
+  (((Ioc (l N) (r N)).card : ℝ)⁻¹) •
+    ∑ n ∈ Ioc (l N) (r N), b n • vec μ (row T S c g n)
+
+theorem natMean_eq_mean (l r : ℕ → ℕ) (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X)
+    (b : ℕ → ℝ) :
+    natMean T l r S c g b =
+      mean T (fun N => (l N:ℤ)+1) (fun N => (r N:ℤ)+1) S c g (fun n => b n.toNat) := by
+  funext N
+  unfold natMean mean
+  dsimp only
+  rw [Nat.card_Ioc, Int.card_Ico, show ((r N:ℤ)+1-((l N:ℤ)+1)).toNat = r N-l N by omega]
+  congr 1
+  refine sum_bij (fun n _ => (n:ℤ)) ?_ ?_ ?_ ?_
+  · intro n hn
+    rw [mem_Ioc] at hn
+    rw [mem_Ico]
+    omega
+  · intros
+    omega
+  · intro n hn
+    rw [mem_Ico] at hn
+    refine ⟨n.toNat, mem_Ioc.mpr ?_, ?_⟩ <;> omega
+  · intro n _
+    simp [terms]
+
+theorem weighted_null_Ioc (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S)
+    (g : ι → Obs X) (b : ℕ → ℝ) (hb : ∀ n, |b n| ≤ 1)
+    (i : ι) (hi : i ∈ S) (hz : seminorm T (S.card+1) (g i) = 0) :
+    Tendsto (natMean T l r S c g b) atTop (𝓝 0) := by
+  rw [natMean_eq_mean]
+  refine weighted_null T _ _ ?_ (seminorm_laws T) S c hc hdis g _
+    (fun n => hb n.toNat) i hi hz
+  simpa only [Int.card_Ico, add_sub_add_right_eq_sub, Int.toNat_sub] using hlen
+
+private theorem vec_eq_ae (g : Obs X) : (vec μ g : X → ℝ) =ᵐ[μ] g.val :=
+  MemLp.coeFn_toLp _
+
+private theorem row_change (S : Finset ι) (c : ι → ℤ) (g h k : ι → Obs X)
+    (i : ι) (hi : i ∈ S) (hk : k i = halfDiff (g i) (h i))
+    (he : ∀ j ∈ S, j ≠ i → h j = g j ∧ k j = g j) (n : ℤ) :
+    vec μ (row T S c g n) - vec μ (row T S c h n) =
+      (2:ℝ) • vec μ (row T S c k n) := by
+  classical
+  apply Lp.ext
+  filter_upwards [Lp.coeFn_sub (vec μ (row T S c g n)) (vec μ (row T S c h n)),
+    Lp.coeFn_smul (2:ℝ) (vec μ (row T S c k n)),
+    vec_eq_ae (μ:=μ) (row T S c g n), vec_eq_ae (μ:=μ) (row T S c h n),
+    vec_eq_ae (μ:=μ) (row T S c k n)] with x h1 h2 hg hh hk'
+  rw [h1,h2,Pi.sub_apply,Pi.smul_apply,hg,hh,hk',smul_eq_mul]
+  let p (u : ι → Obs X) := ∏ j ∈ S.erase i, u j (T.op (c j*n) x)
+  have split (u : ι → Obs X) :
+      row T S c u n x = u i (T.op (c i*n) x) * p u := (mul_prod_erase _ _ hi).symm
+  have same (u : ι → Obs X) (hu : ∀ j ∈ S, j ≠ i → u j = g j) : p u = p g := by
+    apply prod_congr rfl
+    intro j hj
+    obtain ⟨hne,hin⟩ := mem_erase.mp hj
+    rw [hu j hin hne]
+  rw [split,split,split,hk, same h (fun j hj hji => (he j hj hji).1),
+    same k (fun j hj hji => (he j hj hji).2)]
+  simp only [halfDiff]
+  ring
+
+private theorem natMean_change (l r : ℕ → ℕ) (S : Finset ι)
+    (c : ι → ℤ) (g h k : ι → Obs X) (b : ℕ → ℝ)
+    (i : ι) (hi : i ∈ S) (hk : k i = halfDiff (g i) (h i))
+    (he : ∀ j ∈ S, j ≠ i → h j = g j ∧ k j = g j) (N : ℕ) :
+    natMean T l r S c g b N - natMean T l r S c h b N =
+      (2:ℝ) • natMean T l r S c k b N := by
+  unfold natMean
+  rw [← smul_sub, smul_comm (2:ℝ), ← sum_sub_distrib, Finset.smul_sum (r := (2:ℝ))]
+  congr 1
+  apply sum_congr rfl
+  intro n _
+  rw [← smul_sub, row_change T S c g h k i hi hk he, smul_comm]
+
+private theorem natMean_congr (l r : ℕ → ℕ) (S : Finset ι) (c : ι → ℤ)
+    (g h : ι → Obs X) (b : ℕ → ℝ) (he : ∀ i ∈ S, g i = h i) :
+    natMean T l r S c g b = natMean T l r S c h b := by
+  have hrow (n : ℤ) : row T S c g n = row T S c h n := by
+    have heq : (fun x => ∏ i ∈ S, g i (T.op (c i * n) x)) =
+        fun x => ∏ i ∈ S, h i (T.op (c i * n) x) := by
+      funext x
+      exact prod_congr rfl fun i hi => by rw [he i hi]
+    unfold row
+    congr 1
+  unfold natMean
+  simp_rw [hrow]
+
+/-- Telescoping the product, one factor at a time. It suffices to impose
+the seminorm condition on the coordinates being changed. -/
+private theorem replace_on (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S)
+    (b : ℕ → ℝ) (hb : ∀ n, |b n| ≤ 1) (U : Finset ι) (hU : U ⊆ S)
+    (g h : ι → Obs X) (he : ∀ j ∈ S, j ∉ U → g j = h j)
+    (hz : ∀ i ∈ U, seminorm T (S.card+1) (halfDiff (g i) (h i)) = 0) :
+    Tendsto (fun N => natMean T l r S c g b N - natMean T l r S c h b N)
+      atTop (𝓝 0) := by
+  classical
+  induction U using Finset.induction_on generalizing g with
+  | empty =>
+    rw [natMean_congr T l r S c g h b (fun j hj => he j hj (notMem_empty _))]
+    simp
+  | @insert i U hi ih =>
+    have his : i ∈ S := hU (mem_insert_self ..)
+    let p (j : ι) := if j = i then h i else g j
+    let k (j : ι) := if j = i then halfDiff (g i) (h i) else g j
+    have hk : k i = halfDiff (g i) (p i) := by simp [k,p]
+    have hs : ∀ j ∈ S, j ≠ i → p j = g j ∧ k j = g j :=
+      fun _ _ hji => by simp [p,k,hji]
+    have hsmall := weighted_null_Ioc T l r hlen S c hc hdis k b hb i his
+      (by simpa [k] using hz i (mem_insert_self ..))
+    have hrest := ih (fun j hj => hU (mem_insert_of_mem hj)) p
+      (by
+        intro j hj hji
+        by_cases eq : j = i
+        · simp [p,eq]
+        · exact (hs j hj eq).1.trans (he _ hj (by simp [eq,hji])))
+      (by
+        intro j hj
+        have hji : j ≠ i := by rintro rfl; exact hi hj
+        simpa [p,hji] using hz j (mem_insert_of_mem hj))
+    have split (N : ℕ) : natMean T l r S c g b N - natMean T l r S c h b N =
+        (2:ℝ) • natMean T l r S c k b N +
+          (natMean T l r S c p b N - natMean T l r S c h b N) := by
+      rw [← natMean_change T l r S c g p k b i his hk hs]
+      abel
+    simp_rw [split]
+    simpa only [smul_zero,zero_add] using (hsmall.const_smul (2:ℝ)).add hrest
+
+/-- Replacing each factor by a bounded observable with seminorm-null
+difference changes the weighted interval averages by a term tending to
+zero in L². The normalisation of the difference keeps it bounded by one. -/
+theorem weighted_replace (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S)
+    (g h : ι → Obs X) (b : ℕ → ℝ) (hb : ∀ n, |b n| ≤ 1)
+    (hz : ∀ i ∈ S, seminorm T (S.card+1) (halfDiff (g i) (h i)) = 0) :
+    Tendsto (fun N => natMean T l r S c g b N - natMean T l r S c h b N)
+      atTop (𝓝 0) :=
+  replace_on T l r hlen S c hc hdis b hb S (Subset.refl S) g h
+    (fun _ hi hni => (hni hi).elim) hz
+
+/-! ## Testing the replacement against a bounded density -/
+
+open scoped InnerProductSpace
+
+/-- Pairing the L² average with an observable expressed as an integral. -/
+def testedMean (l r : ℕ → ℕ) (S : Finset ι) (c : ι → ℤ) (g : ι → Obs X)
+    (b : ℕ → ℝ) (w : X → ℝ) (N : ℕ) : ℝ :=
+  (∑ n ∈ Ioc (l N) (r N), b n *
+    ∫ x, w x * ∏ i ∈ S, g i (T.op (c i * n) x) ∂μ) / (Ioc (l N) (r N)).card
+
+private theorem testedMean_eq_inner (l r : ℕ → ℕ) (S : Finset ι) (c : ι → ℤ)
+    (g : ι → Obs X) (b : ℕ → ℝ) (w : X → ℝ) (hw : MemLp w 2 μ) (N : ℕ) :
+    testedMean T l r S c g b w N = ⟪hw.toLp w, natMean T l r S c g b N⟫_ℝ := by
+  have h (f : Obs X) : ⟪hw.toLp w, vec μ f⟫_ℝ = ∫ x, w x * f x ∂μ := by
+    rw [L2.inner_def]
+    apply integral_congr_ae
+    filter_upwards [MemLp.coeFn_toLp hw,vec_eq_ae (μ:=μ) f] with x h1 h2
+    rw [Real.inner_apply,h1,h2]
+  unfold testedMean natMean
+  rw [real_inner_smul_right,inner_sum,div_eq_inv_mul]
+  simp only [real_inner_smul_right,h]
+  rfl
+
+/-- The scalar comparison used with the density of a restricted measure.
+Any square-integrable density suffices. -/
+theorem weighted_replace_test (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (hc : ∀ j ∈ S, c j ≠ 0) (hdis : Set.InjOn c S)
+    (g h : ι → Obs X) (b : ℕ → ℝ) (hb : ∀ n, |b n| ≤ 1)
+    (hz : ∀ i ∈ S, seminorm T (S.card+1) (halfDiff (g i) (h i)) = 0)
+    (w : X → ℝ) (hw : MemLp w 2 μ) :
+    Tendsto (fun N => testedMean T l r S c g b w N - testedMean T l r S c h b w N)
+      atTop (𝓝 0) := by
+  have ht := weighted_replace T l r hlen S c hc hdis g h b hb hz
+  have hcst : Tendsto (fun _ : ℕ => hw.toLp w) atTop (𝓝 (hw.toLp w)) :=
+    tendsto_const_nhds
+  simp_rw [testedMean_eq_inner T l r S c g b w hw, testedMean_eq_inner T l r S c h b w hw,
+    ← inner_sub_right]
+  simpa only [inner_zero_right] using hcst.inner ht
+
+end
+end Weighted.HostKra
+
+namespace Weighted.HostKra
+open Filter Finset MeasureTheory
+open scoped Topology
+
+variable {X : Type*} [MeasurableSpace X] {μ : Measure X} [IsProbabilityMeasure μ]
+  (T : Action μ)
+
+private lemma obs_integral (f : Obs X) : Integrable f.val μ :=
+  Integrable.of_bound f.meas.aestronglyMeasurable 1
+    (Eventually.of_forall fun x => by rw [Real.norm_eq_abs]; exact f.bound x)
+
+private lemma diff_lipschitz (n : ℤ) (f g : Obs X) :
+    (∫ x, |diff T n f x - diff T n g x| ∂μ) ≤ 2 * ∫ x, |f x - g x| ∂μ := by
+  have hi (u v : Obs X) : Integrable (fun x => |u x - v x|) μ :=
+    ((obs_integral u).sub (obs_integral v)).abs
+  have he : (∫ x, |shift T n f x - shift T n g x| ∂μ) = ∫ x, |f x - g x| ∂μ :=
+    (T.preserve n).integral_comp' (fun x => |f x - g x|)
+  calc
+    _ ≤ ∫ x, |f x - g x| + |shift T n f x - shift T n g x| ∂μ := by
+      refine integral_mono (hi _ _) ((hi f g).add (hi (shift T n f) (shift T n g))) ?_
+      intro x
+      change |f x * f (T.op n x) - g x * g (T.op n x)| ≤
+        |f x - g x| + |f (T.op n x) - g (T.op n x)|
+      rw [show f x * f (T.op n x) - g x * g (T.op n x) =
+        (f x - g x) * f (T.op n x) + g x * (f (T.op n x) - g (T.op n x)) by ring]
+      refine (abs_add_le _ _).trans ?_
+      rw [abs_mul,abs_mul]
+      exact add_le_add (mul_le_of_le_one_right (abs_nonneg _) (f.bound _))
+        (mul_le_of_le_one_left (abs_nonneg _) (g.bound _))
+    _ = _ := by rw [integral_add (hi _ _) (hi _ _), he, two_mul]
+
+/-- Each multiplicative difference costs at most twice the original
+L¹ error. Iterating this estimate controls all the Host–Kra powers. -/
+theorem power_lipschitz (k : ℕ) (f g : Obs X) :
+    |power T k f - power T k g| ≤ (2:ℝ)^k * ∫ x, |f x - g x| ∂μ := by
+  induction k generalizing f g with
+  | zero =>
+    rw [power_zero,power_zero,pow_zero,one_mul,← integral_sub (obs_integral f) (obs_integral g)]
+    exact abs_integral_le_integral_abs
+  | succ k ih =>
+    apply le_of_tendsto ((power_rec T k f).sub (power_rec T k g)).abs
+    filter_upwards [eventually_gt_atTop (0:ℕ)] with N hN
+    rw [← sub_div,← sum_sub_distrib,abs_div,show |(N:ℝ)| = N from abs_of_nonneg (Nat.cast_nonneg N),
+      div_le_iff₀ (by positivity)]
+    refine (abs_sum_le_sum_abs _ _).trans ?_
+    calc
+      _ ≤ ∑ _n ∈ Ioc 0 N, (2:ℝ)^k * (2 * ∫ x, |f x - g x| ∂μ) :=
+        sum_le_sum fun n _ => (ih (diff T n f) (diff T n g)).trans
+          (mul_le_mul_of_nonneg_left (diff_lipschitz T n f g) (by positivity))
+      _ = _ := by rw [sum_const,Nat.card_Ioc,Nat.sub_zero,nsmul_eq_mul,pow_succ]; ring
+
+/-- Bounded L¹ approximants of an observable with zero seminorm
+have seminorms tending to zero at the same order. -/
+theorem seminorm_limit {f : Obs X} (g : ℕ → Obs X) (k : ℕ) (hk : 0 < k)
+    (hf : seminorm T k f = 0)
+    (hg : Tendsto (fun i => ∫ x, |f x - g i x| ∂μ) atTop (𝓝 0)) :
+    Tendsto (fun i => seminorm T k (g i)) atTop (𝓝 0) := by
+  have hz : power T k f = 0 := by
+    rw [← seminorm_pow T k hk f, hf, zero_pow (by positivity : (2:ℕ)^k ≠ 0)]
+  have h := hg.const_mul ((2:ℝ)^k)
+  rw [mul_zero] at h
+  have hp : Tendsto (fun i => |power T k (g i)|) atTop (𝓝 0) := by
+    refine squeeze_zero (fun _ => abs_nonneg _) (fun i => ?_) h
+    simpa only [hz,zero_sub,abs_neg] using power_lipschitz T k f (g i)
+  have hr := hp.rpow_const (p := (1 / 2^k:ℝ)) (Or.inr (by positivity))
+  rw [Real.zero_rpow (by positivity : (1 / 2^k:ℝ) ≠ 0)] at hr
+  exact hr
+
+end Weighted.HostKra
+
+
+/-!
+# Weighted averages with a generic scalar sequence
+
+The scalar sequence has the limiting correlations of a bounded
+observable on one probability space. The product of translates can
+live on a different probability space. At each van der Corput step
+one of its factors is removed, and the scalar sequence is replaced by
+its lag product. The final estimate depends on the seminorm of the
+scalar observable alone.
+-/
+
+namespace Weighted.HostKra
+open Filter Finset MeasureTheory
+open scoped InnerProductSpace Topology
+noncomputable section
+
+variable {X Z : Type*} [MeasurableSpace X] [MeasurableSpace Z]
+  {μ : Measure X} {ν : Measure Z} [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+  {ι : Type*} (T : Action μ) (U : Action ν)
+
+/-- Only the correlations at depth k, for all fixed positive lags,
+are needed. In particular, the definition involves no uniformity in
+the lag parameters. -/
+def CubeGeneric (l r : ℕ → ℤ) : ℕ → Obs X → (ℤ → ℝ) → Prop
+  | 0, f, b => Tendsto (fun N => (∑ n ∈ Ico (l N) (r N), b n) /
+      ((Ico (l N) (r N)).card : ℝ)) atTop (𝓝 (∫ x, f x ∂μ))
+  | k+1, f, b => ∀ h : ℕ, 0 < h →
+      CubeGeneric l r k (diff T h f) (dWeight b h)
+
+
+private lemma anchor_dWeight {b : ℤ → ℝ} (hb : ∀ n, |b n| ≤ 1) (h : ℕ) :
+    ∀ n, |dWeight b h n| ≤ 1 := by
+  intro n
+  rw [dWeight,abs_mul]
+  exact (mul_le_of_le_one_left (abs_nonneg _) (hb _)).trans (hb _)
+
+private lemma anchor_lag [DecidableEq ι] (S : Finset ι) (c : ι → ℤ)
+    (g : ι → Obs Z) (b : ℤ → ℝ) (h : ℕ) (J : Finset ℤ) {j : ι} (hj : j ∈ S) :
+    |∑ n ∈ J, ⟪terms U S c g b (n+h), terms U S c g b n⟫_ℝ| ≤
+      ‖∑ n ∈ J, terms U (S.erase j) (fun i => c i - c j) (dObs U c g h) (dWeight b h) n‖ := by
+  simp_rw [fun n => lag U S c g b h n hj]
+  rw [← sum_inner]
+  exact (abs_real_inner_le_norm _ _).trans
+    (mul_le_of_le_one_right (norm_nonneg _) (vec_bound _))
+
+private lemma empty_terms (J : Finset ℤ) (c : ι → ℤ) (g : ι → Obs Z) (b : ℤ → ℝ) :
+    ‖∑ n ∈ J, terms U ∅ c g b n‖ / (J.card:ℝ) ≤ |(∑ n ∈ J, b n) / (J.card:ℝ)| := by
+  have eq (n : ℤ) : row U ∅ c g n = row U ∅ c g 0 := by
+    simp [row]
+  unfold terms
+  simp_rw [eq]
+  rw [← Finset.sum_smul,norm_smul,Real.norm_eq_abs,abs_div,abs_of_nonneg (Nat.cast_nonneg (α:=ℝ) J.card)]
+  exact div_le_div_of_nonneg_right
+    (mul_le_of_le_one_right (abs_nonneg _) (vec_bound _)) (Nat.cast_nonneg _)
+
+/-- A weight-side bound, uniform in all the speeds on the second system. -/
+theorem anchor_estimate (l r : ℕ → ℤ)
+    (hlen : Tendsto (fun N => (Ico (l N) (r N)).card) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (f : Obs X) (g : ι → Obs Z)
+    (b : ℤ → ℝ) (hb : ∀ n, |b n| ≤ 1) (hgen : CubeGeneric T l r S.card f b)
+    (ε : ℝ) (hε : 0 < ε) :
+    ∀ᶠ N in atTop, ‖∑ n ∈ Ico (l N) (r N), terms U S c g b n‖ /
+      ((Ico (l N) (r N)).card : ℝ) ≤ 2 * seminorm T (S.card + 1) f + ε := by
+  classical
+  induction S using Finset.strongInductionOn generalizing c f g b ε with
+  | _ S ih =>
+    have hlaw := seminorm_laws T
+    rcases S.eq_empty_or_nonempty with hS | ⟨j,hj⟩
+    · subst S
+      rw [card_empty,CubeGeneric] at hgen
+      have ht := hgen.abs.eventually_lt_const (lt_add_of_pos_right _ hε)
+      filter_upwards [ht] with N hN
+      rw [card_empty,zero_add]
+      exact (empty_terms U _ c g b).trans
+        (hN.le.trans (by linarith [hlaw.base f,hlaw.nonneg 1 f]))
+    have hs : 0 < S.card := card_pos.mpr ⟨j,hj⟩
+    have hv (n : ℤ) : ‖terms U S c g b n‖ ≤ 1 := by
+      rw [terms,norm_smul,Real.norm_eq_abs]
+      exact (mul_le_of_le_one_left (norm_nonneg _) (hb n)).trans (vec_bound _)
+    have hl (h : ℕ) (hh : 0 < h) (δ : ℝ) (hδ : 0 < δ) :
+        ∀ᶠ N in atTop,
+          |∑ n ∈ Ico (l N) (r N), ⟪terms U S c g b (n+h), terms U S c g b n⟫_ℝ| /
+            ((Ico (l N) (r N)).card : ℝ) ≤
+              2 * seminorm T S.card (diff T h f) + δ := by
+      have he : S.card = (S.erase j).card + 1 := (card_erase_add_one hj).symm
+      have hgen' := hgen
+      rw [he,CubeGeneric] at hgen'
+      have hu := ih (S.erase j) (erase_ssubset hj) (fun i => c i - c j)
+        (diff T h f) (dObs U c g h) (dWeight b h) (anchor_dWeight hb h) (hgen' h hh) δ hδ
+      rw [← he] at hu
+      filter_upwards [hu] with N hN
+      exact (div_le_div_of_nonneg_right (anchor_lag U S c g b h _ hj) (Nat.cast_nonneg _)).trans hN
+    have hlam (δ : ℝ) (hδ : 0 < δ) :
+        ∀ᶠ K : ℕ in atTop,
+          (∑ h ∈ Ioc 0 K, 2 * seminorm T S.card (diff T h f)) / K ≤
+            2 * (seminorm T (S.card + 1) f)^2 + δ := by
+      simpa using lag_mean T hlaw S.card hs f 1 one_ne_zero 2 (by norm_num) δ hδ
+    have hvdc := van_der_corput (terms U S c g b) hv l r hlen
+      (fun h => 2 * seminorm T S.card (diff T h f)) hl
+      (2 * (seminorm T (S.card + 1) f)^2) (by positivity) hlam ε hε
+    rw [show 2 * (2 * (seminorm T (S.card+1) f)^2) =
+        (2 * seminorm T (S.card+1) f)^2 by ring,
+      Real.sqrt_sq (mul_nonneg (by norm_num) (hlaw.nonneg _ _))] at hvdc
+    exact hvdc
+
+theorem anchor_bound (l r : ℕ → ℤ)
+    (hlen : Tendsto (fun N => (Ico (l N) (r N)).card) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (f : Obs X) (g : ι → Obs Z)
+    (b : ℤ → ℝ) (hb : ∀ n, |b n| ≤ 1) (hgen : CubeGeneric T l r S.card f b) :
+    ∀ ε : ℝ, 0 < ε → ∀ᶠ N in atTop,
+      ‖mean U l r S c g b N‖ ≤ 2 * seminorm T (S.card+1) f + ε := by
+  intro ε hε
+  simpa only [mean_norm] using anchor_estimate T U l r hlen S c f g b hb hgen ε hε
+
+theorem anchor_null (l r : ℕ → ℤ)
+    (hlen : Tendsto (fun N => (Ico (l N) (r N)).card) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (f : Obs X) (g : ι → Obs Z)
+    (b : ℤ → ℝ) (hb : ∀ n, |b n| ≤ 1) (hgen : CubeGeneric T l r S.card f b)
+    (hz : seminorm T (S.card+1) f = 0) :
+    Tendsto (mean U l r S c g b) atTop (𝓝 0) := by
+  apply Metric.tendsto_nhds.mpr
+  intro ε hε
+  filter_upwards [anchor_bound T U l r hlen S c f g b hb hgen _ (half_pos hε)] with N hN
+  rw [dist_zero_right]
+  rw [hz,mul_zero,zero_add] at hN
+  exact hN.trans_lt (half_lt_self hε)
+
+theorem anchor_bound_Ioc (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (f : Obs X) (g : ι → Obs Z)
+    (b : ℕ → ℝ) (hb : ∀ n, |b n| ≤ 1)
+    (hgen : CubeGeneric T (fun N => (l N:ℤ)+1) (fun N => (r N:ℤ)+1)
+      S.card f (fun n => b n.toNat)) :
+    ∀ ε : ℝ, 0 < ε → ∀ᶠ N in atTop,
+      ‖natMean U l r S c g b N‖ ≤ 4 * seminorm T (S.card+1) f + ε := by
+  intro ε hε
+  have hlen' : Tendsto (fun N => (Ico ((l N:ℤ)+1) ((r N:ℤ)+1)).card) atTop atTop := by
+    simpa only [Int.card_Ico, add_sub_add_right_eq_sub, Int.toNat_sub] using hlen
+  filter_upwards [anchor_bound T U _ _ hlen' S c f g _ (fun n => hb n.toNat) hgen ε hε]
+    with N hN
+  rw [natMean_eq_mean]
+  exact hN.trans (by linarith [(seminorm_laws T).nonneg (S.card+1) f])
+
+theorem anchor_null_Ioc (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop)
+    (S : Finset ι) (c : ι → ℤ) (f : Obs X) (g : ι → Obs Z)
+    (b : ℕ → ℝ) (hb : ∀ n, |b n| ≤ 1)
+    (hgen : CubeGeneric T (fun N => (l N:ℤ)+1) (fun N => (r N:ℤ)+1)
+      S.card f (fun n => b n.toNat)) (hz : seminorm T (S.card+1) f = 0) :
+    Tendsto (natMean U l r S c g b) atTop (𝓝 0) := by
+  rw [natMean_eq_mean]
+  refine anchor_null T U _ _ ?_ S c f g _ (fun n => hb n.toNat) hgen hz
+  simpa only [Int.card_Ico, add_sub_add_right_eq_sub, Int.toNat_sub] using hlen
+
+end
+end Weighted.HostKra
+
+namespace Weighted.HostKra
+open Filter Finset MeasureTheory Topology
+
+variable {X : Type*} [TopologicalSpace X] [MeasurableSpace X]
+  {μ : Measure X}
+
+/-- Genericity on continuous functions passes to all finite products of
+positive translates. The values assigned at negative times are immaterial. -/
+theorem cube_generic_of_continuous (T : Action μ) (ht : ∀ n : ℕ, Continuous (T.op n))
+    (l r : ℕ → ℕ) (x : X)
+    (hgen : ∀ f : X → ℝ, Continuous f →
+      Tendsto (fun N => (∑ n ∈ Ioc (l N) (r N), f (T.op n x)) /
+        ((Ioc (l N) (r N)).card : ℝ)) atTop (𝓝 (∫ y, f y ∂μ)))
+    (k : ℕ) (f : Obs X) (hf : Continuous f.val) :
+    CubeGeneric T (fun N => (l N:ℤ)+1) (fun N => (r N:ℤ)+1) k f
+      (fun n : ℤ => f (T.op (n.toNat:ℤ) x)) := by
+  have aux (j : ℕ) (g : Obs X) (hg : Continuous g.val) (b : ℤ → ℝ)
+      (hb : ∀ n : ℕ, b n = g (T.op n x)) :
+      CubeGeneric T (fun N => (l N:ℤ)+1) (fun N => (r N:ℤ)+1) j g b := by
+    induction j generalizing g b with
+    | zero =>
+      rw [CubeGeneric]
+      refine (hgen _ hg).congr' (.of_forall fun N => ?_)
+      dsimp only
+      rw [Nat.card_Ioc, Int.card_Ico,
+        show ((r N:ℤ)+1-((l N:ℤ)+1)).toNat = r N-l N by omega]
+      congr 1
+      refine sum_bij (fun n _ => (n:ℤ)) ?_ ?_ ?_ ?_
+      · intro n hn
+        rw [mem_Ioc] at hn
+        rw [mem_Ico]
+        omega
+      · intros
+        omega
+      · intro n hn
+        rw [mem_Ico] at hn
+        refine ⟨n.toNat,mem_Ioc.mpr ?_,?_⟩ <;> omega
+      · exact fun n _ => (hb n).symm
+    | succ j ih =>
+      rw [CubeGeneric]
+      intro h _
+      refine ih _ (hg.mul (hg.comp (ht h))) _ ?_
+      intro n
+      rw [dWeight,← Nat.cast_add,hb,hb,Nat.cast_add,add_comm (n:ℤ),T.add,mul_comm]
+      rfl
+  exact aux k f hf _ fun n => by simp
+
+end Weighted.HostKra
+
+
+/-!
+# Approximation of the two return averages by continuous functions
+
+Each change of a bounded factor costs its own L¹ error, evaluated
+against the relevant marginal. The pointwise orbit value in the first
+average is kept fixed.
+-/
+
+namespace BLMS.Approx
+open Filter Finset MeasureTheory Topology
+open scoped Classical ENNReal
+noncomputable section
+
+variable {X Z : Type*} [MeasurableSpace X] [MeasurableSpace Z]
+
+/-- A measurable function with values in the unit interval. -/
+structure UnitFun (f : X → ℝ) : Prop where
+  meas : Measurable f
+  bound : ∀ x, f x ∈ Set.Icc (0:ℝ) 1
+
+def error (μ : Measure X) (f g : X → ℝ) := ∫ x, |f x - g x| ∂μ
+
+variable {μ : Measure X} [IsFiniteMeasure μ] {f g : X → ℝ}
+
+lemma UnitFun.abs_le (hf : UnitFun f) (x : X) : |f x| ≤ 1 :=
+  (abs_of_nonneg (hf.bound x).1).trans_le (hf.bound x).2
+
+lemma UnitFun.integrable (hf : UnitFun f) : Integrable f μ :=
+  Integrable.of_bound hf.meas.aestronglyMeasurable 1
+    (Eventually.of_forall fun x => by rw [Real.norm_eq_abs]; exact hf.abs_le x)
+
+lemma UnitFun.mul (hf : UnitFun f) (hg : UnitFun g) : UnitFun (fun x => f x * g x) :=
+  ⟨hf.meas.mul hg.meas,fun x => ⟨mul_nonneg (hf.bound x).1 (hg.bound x).1,
+    (mul_le_of_le_one_left (hg.bound x).1 (hf.bound x).2).trans (hg.bound x).2⟩⟩
+
+lemma UnitFun.comp {q : Z → X} (hf : UnitFun f) (hq : Measurable q) :
+    UnitFun (fun z => f (q z)) := ⟨hf.meas.comp hq, fun z => hf.bound (q z)⟩
+
+lemma UnitFun.prod {ι : Type*} (s : Finset ι) {u : ι → X → ℝ}
+    (hu : ∀ i, UnitFun (u i)) : UnitFun (fun x => ∏ i ∈ s, u i x) :=
+  ⟨s.measurable_prod (fun i _ => (hu i).meas),fun x =>
+    ⟨prod_nonneg (fun i _ => ((hu i).bound x).1),
+      prod_le_one₀ (fun i _ => ((hu i).bound x).1) (fun i _ => ((hu i).bound x).2)⟩⟩
+
+lemma error_nonneg (ν : Measure X) (u v : X → ℝ) : 0 ≤ error ν u v :=
+  integral_nonneg (fun _ => abs_nonneg _)
+
+/-- Continuous approximants may be truncated to [0,1] without increasing
+the L¹ distance. -/
+theorem continuous_approx [TopologicalSpace X] [BorelSpace X] [R1Space X]
+    [WeaklyLocallyCompactSpace X] [μ.Regular] (hf : UnitFun f) {ε : ℝ} (hε : 0 < ε) :
+    ∃ g : X → ℝ, Continuous g ∧ UnitFun g ∧ error μ f g ≤ ε := by
+  obtain ⟨u,_,hu,hc,hi⟩ :=
+    (hf.integrable (μ:=μ)).exists_hasCompactSupport_integral_sub_le hε
+  let g (x : X) := min 1 (max 0 (u x))
+  have hgc : Continuous g := continuous_const.min (continuous_const.max hc)
+  have hgb : UnitFun g := ⟨hgc.measurable, fun x =>
+    ⟨le_min zero_le_one (le_max_left ..),min_le_left ..⟩⟩
+  refine ⟨g,hgc,hgb,le_trans ?_ hu⟩
+  apply integral_mono (hf.integrable.sub hgb.integrable).abs (hf.integrable.sub hi).norm
+  intro x
+  change |f x - g x| ≤ ‖f x - u x‖
+  rw [Real.norm_eq_abs]
+  obtain ⟨h1,h2⟩ := hf.bound x
+  unfold g
+  by_cases h : 0 ≤ u x
+  · rw [max_eq_right h]
+    by_cases h' : u x ≤ 1
+    · rw [min_eq_right h']
+    · rw [min_eq_left (by linarith),abs_of_nonpos (by linarith),abs_of_nonpos (by linarith)]
+      linarith
+  · rw [max_eq_left (by linarith),min_eq_right zero_le_one,sub_zero,
+      abs_of_nonneg h1,abs_of_nonneg (by linarith)]
+    linarith
+
+private lemma mul_error {x y z w : ℝ} (hy : |y| ≤ 1) (hz : |z| ≤ 1) :
+    |x*y-z*w| ≤ |x-z| + |y-w| := by
+  rw [show x*y-z*w = (x-z)*y + z*(y-w) by ring]
+  apply (abs_add_le _ _).trans
+  rw [abs_mul, abs_mul]
+  exact add_le_add (mul_le_of_le_one_right (abs_nonneg _) hy)
+    (mul_le_of_le_one_left (abs_nonneg _) hz)
+
+theorem prod_error {ι : Type*} (s : Finset ι) (u v : ι → ℝ)
+    (hu : ∀ i, |u i| ≤ 1) (hv : ∀ i, |v i| ≤ 1) :
+    |(∏ i ∈ s, u i) - ∏ i ∈ s, v i| ≤ ∑ i ∈ s, |u i-v i| := by
+  induction s using Finset.induction_on with
+  | empty => simp
+  | @insert i s hi ih =>
+    have h : |∏ j ∈ s, u j| ≤ 1 := by
+      rw [abs_prod]
+      exact prod_le_one₀ (fun _ _ => abs_nonneg _) (fun j _ => hu j)
+    rw [prod_insert hi,prod_insert hi,sum_insert hi]
+    exact (mul_error h (hv i)).trans (add_le_add le_rfl ih)
+
+/-- No independence assumption on the factors is required. -/
+theorem integral_error {ι : Type*} (s : Finset ι)
+    {G G' H H' : X → ℝ} {u v : ι → X → ℝ}
+    (hG : UnitFun G) (hG' : UnitFun G') (hH : UnitFun H) (hH' : UnitFun H')
+    (hu : ∀ i, UnitFun (u i)) (hv : ∀ i, UnitFun (v i)) :
+    |(∫ x, G x * H x * ∏ i ∈ s, u i x ∂μ) -
+      ∫ x, G' x * H' x * ∏ i ∈ s, v i x ∂μ| ≤
+        error μ G G' + error μ H H' + ∑ i ∈ s, error μ (u i) (v i) := by
+  have hi : Integrable (fun x => |G x-G' x|) μ :=
+    (hG.integrable.sub hG'.integrable).abs
+  have hj : Integrable (fun x => |H x-H' x|) μ :=
+    (hH.integrable.sub hH'.integrable).abs
+  have hk (i : ι) (_ : i ∈ s) : Integrable (fun x => |u i x-v i x|) μ :=
+    ((hu i).integrable.sub (hv i).integrable).abs
+  have left := ((hG.mul hH).mul (UnitFun.prod s hu)).integrable (μ:=μ)
+  have right := ((hG'.mul hH').mul (UnitFun.prod s hv)).integrable (μ:=μ)
+  have hij : Integrable (fun x => |G x-G' x| + |H x-H' x|) μ := hi.add hj
+  unfold error
+  rw [← integral_sub left right,← Real.norm_eq_abs,← integral_finsetSum s hk,
+    ← integral_add hi hj,← integral_add hij (integrable_finsetSum s hk)]
+  refine (norm_integral_le_integral_norm _).trans
+    (integral_mono (left.sub right).norm
+      ((hi.add hj).add (integrable_finsetSum s hk)) ?_)
+  intro x
+  simp only [Real.norm_eq_abs]
+  refine (mul_error ((UnitFun.prod s hu).abs_le x) ((hG'.mul hH').abs_le x)).trans ?_
+  exact add_le_add (mul_error (hH.abs_le x) (hG'.abs_le x))
+    (prod_error s _ _ (fun i => (hu i).abs_le x) (fun i => (hv i).abs_le x))
+
+omit [IsFiniteMeasure μ] in
+/-- An iterate of a measure-preserving map retains the same bound on
+the density of a coordinate marginal. -/
+theorem controlled {ν : Measure Z} [IsFiniteMeasure ν] {S : Z → Z}
+    (hS : MeasurePreserving S ν ν) {q : X → Z} (hq : Measurable q)
+    {C : ℕ} (hm : μ.map q ≤ (C : ℝ≥0∞) • ν)
+    {u v : Z → ℝ} (hu : UnitFun u) (hv : UnitFun v) (m : ℕ) :
+    error μ (fun x => u (S^[m] (q x))) (fun x => v (S^[m] (q x))) ≤
+      C * error ν u v := by
+  let D (z : Z) := |u z - v z|
+  have hd : Measurable D := (hu.meas.sub hv.meas).abs
+  have hi : Integrable D ν := (hu.integrable.sub hv.integrable).abs
+  have hT := hS.iterate m
+  have hdm : Measurable (fun z => D (S^[m] z)) := hd.comp hT.measurable
+  have id : (∫ z, D (S^[m] z) ∂ν) = ∫ z, D z ∂ν := by
+    rw [← integral_map hT.measurable.aemeasurable hd.aestronglyMeasurable, hT.map_eq]
+  change (∫ x, D (S^[m] (q x)) ∂μ) ≤ C * ∫ z, D z ∂ν
+  rw [← integral_map hq.aemeasurable hdm.aestronglyMeasurable]
+  refine (integral_mono_measure hm (Eventually.of_forall fun _ => abs_nonneg _)
+    ((hT.integrable_comp_of_integrable hi).smul_measure (by finiteness))).trans_eq ?_
+  rw [integral_smul_measure,ENNReal.toReal_natCast,smul_eq_mul,id]
+
+variable {r : ℕ} {ν : Measure Z} [IsFiniteMeasure ν]
+    {ξ : Measure (Fin (r+1) → Z)} [IsFiniteMeasure ξ]
+    {C : Fin (r+1) → ℕ} {S : Z → Z}
+    {G G' : (Fin (r+1) → Z) → ℝ} {h h' : Z → ℝ}
+    {g g' : Fin r → Z → ℝ}
+
+/-- The i-th marginal of ξ is dominated by Cᵢ times ν. -/
+def Marginals (ξ : Measure (Fin (r+1) → Z)) (ν : Measure Z) (C : Fin (r+1) → ℕ) : Prop :=
+  ∀ i, ξ.map (fun y => y i) ≤ (C i : ℝ≥0∞) • ν
+
+/-- Integral before the change of variables. The first orbit factor
+is evaluated at the fixed base point, outside the joining. -/
+def before (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    (ξ : Measure (Fin (r+1) → Z)) (G : (Fin (r+1) → Z) → ℝ)
+    (h : Z → ℝ) (g : Fin r → Z → ℝ) (n : ℕ) : ℝ :=
+  ∫ y, G y * h (S^[a*n] z) * ∏ i, g i (S^[c i*n] (y 0)) ∂ξ
+
+/-- Integral after the change of variables. Each factor is now
+evaluated on its own coordinate of the joining. -/
+def after (S : Z → Z) (a : ℕ) (c : Fin r → ℕ)
+    (ξ : Measure (Fin (r+1) → Z)) (G : (Fin (r+1) → Z) → ℝ)
+    (h : Z → ℝ) (g : Fin r → Z → ℝ) (n : ℕ) : ℝ :=
+  ∫ y, G y * h (S^[a*n] (y 0)) * ∏ i, g i (S^[c i*n] (y i.succ)) ∂ξ
+
+/-- The untranslated weight may also be an arbitrary sequence in [0,1]. -/
+def weighted (S : Z → Z) (c : Fin r → ℕ) (ξ : Measure (Fin (r+1) → Z))
+    (G : (Fin (r+1) → Z) → ℝ) (b : ℕ → ℝ) (g : Fin r → Z → ℝ) (n : ℕ) : ℝ :=
+  ∫ y, G y * b n * ∏ i, g i (S^[c i*n] (y 0)) ∂ξ
+
+theorem weighted_error (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (c : Fin r → ℕ) (b : ℕ → ℝ)
+    (hG : UnitFun G) (hG' : UnitFun G') (hb : ∀ n, b n ∈ Set.Icc (0:ℝ) 1)
+    (hg : ∀ i, UnitFun (g i)) (hg' : ∀ i, UnitFun (g' i)) (n : ℕ) :
+    |weighted S c ξ G b g n - weighted S c ξ G' b g' n| ≤
+      error ξ G G' + ∑ i, (C 0:ℝ) * error ν (g i) (g' i) := by
+  let p (y : Fin (r+1) → Z) := b n
+  have hp : UnitFun p := ⟨measurable_const, fun _ => hb n⟩
+  have hq (i : Fin r) :
+      Measurable (fun y : Fin (r+1) → Z => S^[c i*n] (y 0)) :=
+    (hS.measurable.iterate _).comp (measurable_pi_apply 0)
+  have he := integral_error (μ:=ξ) univ hG hG' hp hp
+    (fun i => (hg i).comp (hq i)) (fun i => (hg' i).comp (hq i))
+  rw [show error ξ p p = 0 by simp [error], add_zero] at he
+  exact he.trans (add_le_add le_rfl (sum_le_sum fun i _ =>
+    controlled hS (measurable_pi_apply 0) (hm 0) (hg i) (hg' i) _))
+
+theorem before_error (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    (hG : UnitFun G) (hG' : UnitFun G') (hh : UnitFun h)
+    (hg : ∀ i, UnitFun (g i)) (hg' : ∀ i, UnitFun (g' i)) (n : ℕ) :
+    |before S a c z ξ G h g n - before S a c z ξ G' h g' n| ≤
+      error ξ G G' + ∑ i, (C 0:ℝ) * error ν (g i) (g' i) :=
+  weighted_error hS hm c (fun m => h (S^[a*m] z)) hG hG' (fun _ => hh.bound _) hg hg' n
+
+theorem after_error (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (a : ℕ) (c : Fin r → ℕ)
+    (hG : UnitFun G) (hG' : UnitFun G') (hh : UnitFun h) (hh' : UnitFun h')
+    (hg : ∀ i, UnitFun (g i)) (hg' : ∀ i, UnitFun (g' i)) (n : ℕ) :
+    |after S a c ξ G h g n - after S a c ξ G' h' g' n| ≤
+      error ξ G G' + C 0 * error ν h h' +
+        ∑ i, (C i.succ:ℝ) * error ν (g i) (g' i) := by
+  have hp : Measurable (fun y : Fin (r+1) → Z => S^[a*n] (y 0)) :=
+    (hS.measurable.iterate _).comp (measurable_pi_apply 0)
+  have hq (i : Fin r) :
+      Measurable (fun y : Fin (r+1) → Z => S^[c i*n] (y i.succ)) :=
+    (hS.measurable.iterate _).comp (measurable_pi_apply i.succ)
+  have he := integral_error (μ:=ξ) univ hG hG' (hh.comp hp) (hh'.comp hp)
+    (fun i => (hg i).comp (hq i)) (fun i => (hg' i).comp (hq i))
+  refine he.trans (add_le_add (add_le_add le_rfl ?_) (sum_le_sum fun i _ => ?_))
+  · exact controlled hS (measurable_pi_apply 0) (hm 0) hh hh' _
+  · exact controlled hS (measurable_pi_apply i.succ) (hm i.succ) (hg i) (hg' i) _
+
+def avg (l u : ℕ) (v : ℕ → ℝ) :=
+  (∑ n ∈ Ioc l u, v n) / ((Ioc l u).card:ℝ)
+
+/-- The estimate also covers an empty interval. -/
+lemma avg_error (l u : ℕ) {v w : ℕ → ℝ} {ε : ℝ} (he : 0 ≤ ε)
+    (h : ∀ n, |v n - w n| ≤ ε) :
+    |avg l u v - avg l u w| ≤ ε := by
+  let F := Ioc l u
+  by_cases hF : F.card = 0
+  · simp only [avg,show (Ioc l u).card = 0 from hF, Nat.cast_zero,div_zero,sub_self,abs_zero]
+    exact he
+  have hp : (0:ℝ) < F.card := by exact_mod_cast Nat.pos_of_ne_zero hF
+  unfold avg
+  rw [← sub_div,← sum_sub_distrib,abs_div,abs_of_pos hp,div_le_iff₀ hp]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  rw [mul_comm]
+  simpa only [nsmul_eq_mul] using
+    (sum_le_card_nsmul F (fun n => |v n - w n|) ε (fun n _ => h n))
+
+variable [TopologicalSpace Z] [BorelSpace Z] [CompactSpace Z]
+  [SecondCountableTopology Z] [TopologicalSpace.MetrizableSpace Z]
+
+/-- One choice of continuous approximants works on every interval.
+The first average still uses the original pointwise weight b. -/
+theorem weighted_pair (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (a : ℕ) (c : Fin r → ℕ) (b : ℕ → ℝ) (hb : ∀ n, b n ∈ Set.Icc (0:ℝ) 1)
+    (hG : UnitFun G) (hh : UnitFun h)
+    (hg : ∀ i, UnitFun (g i)) {ε : ℝ} (he : 0 < ε) :
+    ∃ (G' : (Fin (r+1) → Z) → ℝ) (h' : Z → ℝ) (g' : Fin r → Z → ℝ),
+      Continuous G' ∧ Continuous h' ∧ (∀ i, Continuous (g' i)) ∧
+      UnitFun G' ∧ UnitFun h' ∧ (∀ i, UnitFun (g' i)) ∧
+      (C 0:ℝ) * error ν h h' ≤ ε ∧
+      ∀ l u : ℕ,
+        |avg l u (weighted S c ξ G b g) - avg l u (weighted S c ξ G' b g')| ≤ ε ∧
+        |avg l u (after S a c ξ G h g) - avg l u (after S a c ξ G' h' g')| ≤ ε := by
+  let M := 1 + (C 0:ℝ) + (∑ _i : Fin r, (C 0:ℝ)) + ∑ i : Fin r, (C i.succ:ℝ)
+  have hmpos : 0 < M := by unfold M; positivity
+  let d := ε / M
+  have hd : 0 < d := by unfold d; positivity
+  obtain ⟨G',hcG,hG',hGe⟩ := continuous_approx (μ:=ξ) hG hd
+  obtain ⟨h',hch,hh',hhe⟩ := continuous_approx (μ:=ν) hh hd
+  choose g' hcg hg' hge using fun i => continuous_approx (μ:=ν) (hg i) hd
+  have heq : d + C 0 * d + (∑ _i : Fin r, C 0 * d) +
+      (∑ i : Fin r, C i.succ * d) = ε := by
+    have h : M * d = ε := mul_div_cancel₀ ε hmpos.ne'
+    unfold M at h
+    rwa [add_mul,add_mul,add_mul,one_mul,sum_mul,sum_mul] at h
+  have h0 : 0 ≤ (∑ _i : Fin r, C 0 * d) := by positivity
+  have h1 : 0 ≤ (∑ i : Fin r, C i.succ * d) := by positivity
+  have h2 : 0 ≤ C 0 * d := by positivity
+  have h3 := mul_le_mul_of_nonneg_left hhe (Nat.cast_nonneg (α:=ℝ) (C 0))
+  refine ⟨G',h',g',hcG,hch,hcg,hG',hh',hg',h3.trans (by linarith),?_⟩
+  intro l u
+  constructor
+  · apply avg_error _ _ he.le
+    intro n
+    refine (weighted_error hS hm c b hG hG' hb hg hg' n).trans ?_
+    have hg0 := sum_le_sum (s:=univ) (fun i _ =>
+      mul_le_mul_of_nonneg_left (hge i) (Nat.cast_nonneg (α:=ℝ) (C 0)))
+    linarith
+  · apply avg_error _ _ he.le
+    intro n
+    refine (after_error hS hm a c hG hG' hh hh' hg hg' n).trans ?_
+    have hg1 := sum_le_sum (s:=univ) (fun i _ =>
+      mul_le_mul_of_nonneg_left (hge i) (Nat.cast_nonneg (α:=ℝ) (C i.succ)))
+    linarith
+
+/-- One choice of continuous approximants works on every interval.
+The first average still uses the original pointwise weight h. -/
+theorem continuous_pair (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (a : ℕ) (c : Fin r → ℕ) (z : Z) (hG : UnitFun G) (hh : UnitFun h)
+    (hg : ∀ i, UnitFun (g i)) {ε : ℝ} (he : 0 < ε) :
+    ∃ (G' : (Fin (r+1) → Z) → ℝ) (h' : Z → ℝ) (g' : Fin r → Z → ℝ),
+      Continuous G' ∧ Continuous h' ∧ (∀ i, Continuous (g' i)) ∧
+      UnitFun G' ∧ UnitFun h' ∧ (∀ i, UnitFun (g' i)) ∧
+      (C 0:ℝ) * error ν h h' ≤ ε ∧
+      ∀ l u : ℕ,
+        |avg l u (before S a c z ξ G h g) - avg l u (before S a c z ξ G' h g')| ≤ ε ∧
+        |avg l u (after S a c ξ G h g) - avg l u (after S a c ξ G' h' g')| ≤ ε :=
+  weighted_pair hS hm a c (fun m => h (S^[a*m] z)) (fun _ => hh.bound _) hG hh hg he
+
+/-- This hypothesis isolates the estimate for the orbit of the distinguished
+point. L¹ approximation on the joining alone cannot control that orbit. -/
+def Anchor (ν : Measure Z) (ξ : Measure (Fin (r+1) → Z)) (C : Fin (r+1) → ℕ)
+    (S : Z → Z) (a : ℕ) (c : Fin r → ℕ) (z : Z) (b : ℕ → ℝ)
+    (h : Z → ℝ) (l u : ℕ → ℕ) : Prop :=
+  ∀ (G' : (Fin (r+1) → Z) → ℝ) (h' : Z → ℝ) (g' : Fin r → Z → ℝ),
+    Continuous G' → Continuous h' → (∀ i, Continuous (g' i)) →
+    UnitFun G' → UnitFun h' → (∀ i, UnitFun (g' i)) →
+    ∀ ε : ℝ, 0 < ε → ∀ᶠ N in atTop,
+      |avg (l N) (u N) (weighted S c ξ G' b g') -
+       avg (l N) (u N) (before S a c z ξ G' h' g')| ≤ (C 0:ℝ) * error ν h h' + ε
+
+/-- The comparison for measurable factors follows from the comparison
+for continuous factors and the separate estimate at the distinguished point. -/
+theorem comparison_of_continuous (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (a : ℕ) (c : Fin r → ℕ) (z : Z) (b : ℕ → ℝ) (hb : ∀ n, b n ∈ Set.Icc (0:ℝ) 1)
+    (hG : UnitFun G) (hh : UnitFun h) (hg : ∀ i, UnitFun (g i)) (l u : ℕ → ℕ)
+    (ha : Anchor ν ξ C S a c z b h l u)
+    (hc : ∀ (G' : (Fin (r+1) → Z) → ℝ) (h' : Z → ℝ) (g' : Fin r → Z → ℝ),
+      Continuous G' → Continuous h' → (∀ i, Continuous (g' i)) →
+      Tendsto (fun N => avg (l N) (u N) (before S a c z ξ G' h' g') -
+        avg (l N) (u N) (after S a c ξ G' h' g')) atTop (𝓝 0)) :
+    Tendsto (fun N => avg (l N) (u N) (weighted S c ξ G b g) -
+      avg (l N) (u N) (after S a c ξ G h g)) atTop (𝓝 0) := by
+  refine Metric.tendsto_nhds.mpr fun ε hε => ?_
+  have hd : 0 < ε/6 := by positivity
+  obtain ⟨G',h',g',hcG,hch,hcg,hG',hh',hg',he,hpair⟩ :=
+    weighted_pair hS hm a c b hb hG hh hg hd
+  have hf := ha G' h' g' hcG hch hcg hG' hh' hg' (ε/6) hd
+  have ht := Metric.tendsto_nhds.mp (hc G' h' g' hcG hch hcg) (ε/6) hd
+  filter_upwards [hf,ht] with N hN hN'
+  obtain ⟨h1,h2⟩ := hpair (l N) (u N)
+  rw [Real.dist_eq,sub_zero] at hN' ⊢
+  rw [abs_le] at h1 h2 hN
+  rw [abs_lt] at hN' ⊢
+  constructor <;> linarith only [hε,he,h1,h2,hN,hN']
+
+end
+end BLMS.Approx
+
+/-!
+# Changing the distinguished orbit weight
+
+The interval average is taken inside the integral before taking absolute
+values. Domination of the first marginal then reduces the comparison to a
+single average on the base probability space.
+-/
+
+namespace BLMS.Approx
+open Filter Finset MeasureTheory Topology
+open scoped Classical ENNReal
+noncomputable section
+
+variable {Z : Type*} [MeasurableSpace Z] {r : ℕ} {ν : Measure Z} [IsProbabilityMeasure ν]
+    {ξ : Measure (Fin (r+1) → Z)} [IsProbabilityMeasure ξ]
+    {C : Fin (r+1) → ℕ} {S : Z → Z} {G : (Fin (r+1) → Z) → ℝ} {g : Fin r → Z → ℝ}
+
+private lemma anchor_mem {X : Type*} [MeasurableSpace X] (μ : Measure X) [IsFiniteMeasure μ]
+    {q : X → Z} (hq : Measurable q) (hS : Measurable S) (c : Fin r → ℕ)
+    (b : ℕ → ℝ) (hg : ∀ i, UnitFun (g i)) (l u : ℕ) :
+    MemLp (fun x => avg l u (fun n => b n * ∏ i, g i (S^[c i*n] (q x)))) 2 μ := by
+  have hrow (n : ℕ) : UnitFun (fun x => ∏ i, g i (S^[c i*n] (q x))) :=
+    UnitFun.prod univ fun i => (hg i).comp ((hS.iterate _).comp hq)
+  have hi (n : ℕ) : MemLp (fun x => ∏ i, g i (S^[c i*n] (q x))) 2 μ :=
+    MemLp.of_bound (hrow n).meas.aestronglyMeasurable 1
+      (.of_forall fun x => by rw [Real.norm_eq_abs]; exact (hrow n).abs_le x)
+  simp only [avg, div_eq_mul_inv]
+  exact (memLp_finsetSum (Ioc l u) (fun n _ => (hi n).const_mul (b n))).mul_const _
+
+private lemma anchor_formula (hS : Measurable S) (c : Fin r → ℕ) (b : ℕ → ℝ)
+    (hG : UnitFun G) (hg : ∀ i, UnitFun (g i)) (l u : ℕ) :
+    avg l u (weighted S c ξ G b g) =
+      ∫ y, G y * avg l u (fun n => b n * ∏ i, g i (S^[c i*n] (y 0))) ∂ξ := by
+  have hi (n : ℕ) (_ : n ∈ Ioc l u) : Integrable
+      (fun y => G y * b n * ∏ i, g i (S^[c i*n] (y 0))) ξ := by
+    have hr : UnitFun (fun y : Fin (r+1) → Z => ∏ i, g i (S^[c i*n] (y 0))) :=
+      UnitFun.prod univ fun i => (hg i).comp ((hS.iterate _).comp (measurable_pi_apply 0))
+    exact (hG.integrable.mul_const (b n)).mul_bdd hr.meas.aestronglyMeasurable
+      (.of_forall fun y => by rw [Real.norm_eq_abs]; exact hr.abs_le y)
+  unfold avg weighted
+  rw [← integral_finsetSum _ hi, ← integral_div]
+  congr 1
+  ext y
+  rw [← mul_div_assoc,mul_sum]
+  simp only [mul_assoc]
+
+/-- The cost of replacing the orbit weight is controlled by an L¹ norm.
+The weights b and b' may be arbitrary real sequences. -/
+theorem anchor_bound (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (c : Fin r → ℕ) (b b' : ℕ → ℝ) (hG : UnitFun G) (hg : ∀ i, UnitFun (g i)) (l u : ℕ) :
+    |avg l u (weighted S c ξ G b g) - avg l u (weighted S c ξ G b' g)| ≤
+      (C 0:ℝ) * ∫ x, |avg l u (fun n => (b n - b' n) * ∏ i, g i (S^[c i*n] x))| ∂ν := by
+  let R (d : ℕ → ℝ) (x : Z) := avg l u (fun n => d n * ∏ i, g i (S^[c i*n] x))
+  let d (n : ℕ) := b n - b' n
+  let q (y : Fin (r+1) → Z) := y 0
+  have hq : Measurable q := measurable_pi_apply _
+  have hr (w) : Integrable (fun y => R w (q y)) ξ :=
+    (anchor_mem ξ hq hS.measurable c w hg l u).integrable (by norm_num)
+  have hi (w) : Integrable (fun y => G y * R w (q y)) ξ :=
+    (hr w).bdd_mul hG.meas.aestronglyMeasurable
+      (.of_forall fun y => by rw [Real.norm_eq_abs]; exact hG.abs_le y)
+  have hid : (fun y => G y * R b (q y) - G y * R b' (q y)) =
+      (fun y => G y * R d (q y)) := by
+    funext y
+    simp only [R, d, avg, sub_mul, sum_sub_distrib, sub_div, mul_sub]
+  have hnv : Integrable (R d) ν :=
+    (anchor_mem ν measurable_id hS.measurable c d hg l u).integrable (by norm_num)
+  have hd : Measurable (R d) := by
+    refine Measurable.div_const (Finset.measurable_sum _ fun n _ => ?_) _
+    exact measurable_const.mul (Finset.measurable_prod (f := fun i x => g i (S^[c i*n] x)) univ fun i _ =>
+      (hg i).meas.comp (hS.measurable.iterate (c i*n)))
+  rw [anchor_formula hS.measurable c b hG hg, anchor_formula hS.measurable c b' hG hg]
+  change |(∫ y, G y * R b (q y) ∂ξ) - (∫ y, G y * R b' (q y) ∂ξ)| ≤
+    (C 0:ℝ) * ∫ x, |R d x| ∂ν
+  rw [← integral_sub (hi b) (hi b'), hid, ← Real.norm_eq_abs]
+  refine (norm_integral_le_integral_norm _).trans ?_
+  calc
+    _ ≤ ∫ y, |R d (q y)| ∂ξ := by
+      apply integral_mono (hi d).norm (hr d).abs
+      intro y
+      simp only [Real.norm_eq_abs,abs_mul]
+      exact mul_le_of_le_one_left (abs_nonneg _) (hG.abs_le y)
+    _ = ∫ x, |R d x| ∂(ξ.map q) := (integral_map hq.aemeasurable hd.abs.aestronglyMeasurable).symm
+    _ ≤ ∫ x, |R d x| ∂((C 0:ℝ≥0∞) • ν) :=
+      integral_mono_measure (hm 0) (.of_forall fun _ => abs_nonneg _)
+        (hnv.abs.smul_measure (by finiteness))
+    _ = _ := by rw [integral_smul_measure, ENNReal.toReal_natCast, smul_eq_mul]
+
+/-- On a probability space the L² norm also bounds the cost. -/
+theorem anchor_bound_L2 (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (c : Fin r → ℕ) (b b' : ℕ → ℝ) (hG : UnitFun G) (hg : ∀ i, UnitFun (g i)) (l u : ℕ) :
+    |avg l u (weighted S c ξ G b g) - avg l u (weighted S c ξ G b' g)| ≤
+      (C 0:ℝ) * Real.sqrt (∫ x, (avg l u
+        (fun n => (b n - b' n) * ∏ i, g i (S^[c i*n] x)))^2 ∂ν) := by
+  let R (x : Z) := avg l u (fun n => (b n - b' n) * ∏ i, g i (S^[c i*n] x))
+  have hR : MemLp R 2 ν := anchor_mem ν measurable_id hS.measurable c (fun n => b n-b' n) hg l u
+  apply (anchor_bound hS hm c b b' hG hg l u).trans
+  refine mul_le_mul_of_nonneg_left (Real.le_sqrt_of_sq_le ?_) (Nat.cast_nonneg _)
+  have hv := ProbabilityTheory.variance_nonneg |R| ν
+  rw [ProbabilityTheory.variance_eq_sub hR.abs] at hv
+  simp only [Pi.pow_apply, Pi.abs_apply, sq_abs] at hv
+  exact sub_nonneg.mp hv
+end
+end BLMS.Approx
+
+namespace BLMS.Approx
+
+open Finset MeasureTheory Weighted.HostKra
+open scoped InnerProductSpace
+noncomputable section
+
+variable {Z : Type*} [MeasurableSpace Z] {r : ℕ}
+    {ν : Measure Z} [IsProbabilityMeasure ν]
+    {ξ : Measure (Fin (r+1) → Z)} [IsProbabilityMeasure ξ]
+    {C : Fin (r+1) → ℕ} {S : Z → Z} {G : (Fin (r+1) → Z) → ℝ} {g : Fin r → Z → ℝ}
+
+def obs (g : Z → ℝ) (hg : UnitFun g) : Obs Z := ⟨g, hg.meas, hg.abs_le⟩
+
+/-- The natural interval average in L² agrees almost everywhere with the
+pointwise average. This also applies to an empty interval. -/
+theorem natMean_ae (c : Fin r → ℕ) (b : ℕ → ℝ) (hg : ∀ i, UnitFun (g i))
+    (l u : ℕ → ℕ) (N : ℕ) (U : Action ν)
+    (hU : ∀ (n : ℕ) (x : Z), U.op n x = S^[n] x) :
+    (natMean U l u univ (fun i => (c i : ℤ)) (fun i => obs (g i) (hg i)) b N : Z → ℝ)
+      =ᵐ[ν] fun x => avg (l N) (u N) (fun n => b n * ∏ i, g i (S^[c i*n] x)) := by
+  let F := Ioc (l N) (u N)
+  let R (n : ℕ) := row U univ (fun i => (c i : ℤ)) (fun i => obs (g i) (hg i)) n
+  let V (n : ℕ) := b n • vec ν (R n)
+  have hV : ∀ᵐ x ∂ν, ∀ n : ℕ, V n x = b n * ∏ i, g i (S^[c i*n] x) := by
+    apply ae_all_iff.mpr
+    intro n
+    have he : (vec ν (R n) : Z → ℝ) =ᵐ[ν] (R n).val := MemLp.coeFn_toLp _
+    filter_upwards [Lp.coeFn_smul (b n) (vec ν (R n)), he] with x hx hx'
+    unfold V
+    rw [hx, Pi.smul_apply, hx', smul_eq_mul]
+    simp only [R, row, obs, ← Nat.cast_mul, hU]
+  change (((F.card : ℝ)⁻¹ • ∑ n ∈ F, V n : Lp ℝ 2 ν) : Z → ℝ) =ᵐ[ν] _
+  filter_upwards [Lp.coeFn_smul (F.card : ℝ)⁻¹ (∑ n ∈ F, V n),
+    Lp.coeFn_finsetSum F V, hV] with x hx hsum hv
+  rw [hx, Pi.smul_apply, hsum, Finset.sum_apply x F (fun i => (V i : Z → ℝ)),
+    smul_eq_mul, avg, div_eq_inv_mul]
+  exact congrArg _ (sum_congr rfl fun n _ => hv n)
+
+/-- The error caused by changing the weight is controlled by the norm
+of the corresponding average on the base system. -/
+theorem anchor_bound_natMean
+    (hS : MeasurePreserving S ν ν) (hm : Marginals ξ ν C)
+    (c : Fin r → ℕ) (b b' : ℕ → ℝ) (hG : UnitFun G) (hg : ∀ i, UnitFun (g i))
+    (l u : ℕ → ℕ) (N : ℕ) (U : Action ν)
+    (hU : ∀ (n : ℕ) (x : Z), U.op n x = S^[n] x) :
+    |avg (l N) (u N) (weighted S c ξ G b g) - avg (l N) (u N) (weighted S c ξ G b' g)| ≤
+    (C 0 : ℝ) * ‖natMean U l u univ (fun i => (c i : ℤ)) (fun i => obs (g i) (hg i))
+      (fun n => b n - b' n) N‖ := by
+  apply (anchor_bound_L2 hS hm c b b' hG hg (l N) (u N)).trans_eq
+  congr 1
+  let W := natMean U l u univ (fun i => (c i : ℤ)) (fun i => obs (g i) (hg i))
+    (fun n => b n - b' n) N
+  have he : (∫ x, (avg (l N) (u N) (fun n =>
+      (b n - b' n) * ∏ i, g i (S^[c i*n] x)))^2 ∂ν) = ‖W‖^2 := by
+    rw [← real_inner_self_eq_norm_sq, L2.inner_def]
+    apply integral_congr_ae
+    filter_upwards [natMean_ae c (fun n => b n - b' n) hg l u N U hU] with x hx
+    unfold W
+    rw [Real.inner_apply, hx, pow_two]
+  rw [he, Real.sqrt_sq (norm_nonneg _)]
+
+end
+end BLMS.Approx
+
+
+/-!
+# Approximation of the orbit factor
+
+Only the two continuous approximants are evaluated along the generic
+orbit. Their mean absolute difference is controlled by the two L¹
+errors of approximation of the same measurable function.
+-/
+
+namespace BLMS.Approx
+open Filter Finset MeasureTheory Topology
+open scoped Classical ENNReal
+noncomputable section
+
+variable {X Z : Type*} [TopologicalSpace X] [MeasurableSpace X] [BorelSpace X]
+    [TopologicalSpace Z] [MeasurableSpace Z] [BorelSpace Z]
+    {μ : Measure X} {ν : Measure Z} [IsProbabilityMeasure ν]
+    {r : ℕ} {ξ : Measure (Fin (r+1) → Z)} [IsProbabilityMeasure ξ]
+
+private lemma orbit_factor (S : Z → Z) (hs : Continuous S) (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    {G : (Fin (r+1) → Z) → ℝ} {g : Fin r → Z → ℝ} {k h' : Z → ℝ}
+    (hG : UnitFun G) (hg : ∀ i, UnitFun (g i))
+    (hk : UnitFun k) (hh' : UnitFun h') (n : ℕ) :
+    |before S a c z ξ G k g n - before S a c z ξ G h' g n| ≤
+      |k (S^[a*n] z) - h' (S^[a*n] z)| := by
+  let p (y : Fin (r+1) → Z) := k (S^[a*n] z)
+  let p' (y : Fin (r+1) → Z) := h' (S^[a*n] z)
+  have hp : UnitFun p := ⟨measurable_const, fun _ => hk.bound _⟩
+  have hp' : UnitFun p' := ⟨measurable_const, fun _ => hh'.bound _⟩
+  have hv (i : Fin r) :
+      UnitFun (fun y : Fin (r+1) → Z => g i (S^[c i*n] (y 0))) :=
+    (hg i).comp ((hs.iterate _).measurable.comp (measurable_pi_apply 0))
+  refine (integral_error (μ:=ξ) univ hG hG hp hp' hv hv).trans ?_
+  simp [error,p,p']
+
+private lemma orbit_integral (π : X → Z) (hπ : Continuous π)
+    (D : ℕ) (hm : μ.map π ≤ (D:ℝ≥0∞) • ν)
+    {h k h' : Z → ℝ} (hh : UnitFun h) (hk : UnitFun k) (hh' : UnitFun h') :
+    (∫ y, |k (π y) - h' (π y)| ∂μ) ≤ (D:ℝ) * (error ν h k + error ν h h') := by
+  have hi : Integrable (fun y => |k y - h' y|) ν := (hk.integrable.sub hh'.integrable).abs
+  have hj : Integrable (fun y => |h y - k y|) ν := (hh.integrable.sub hk.integrable).abs
+  have hl : Integrable (fun y => |h y - h' y|) ν := (hh.integrable.sub hh'.integrable).abs
+  rw [← integral_map (f := fun y => |k y - h' y|) hπ.measurable.aemeasurable (hk.meas.sub hh'.meas).abs.aestronglyMeasurable]
+  refine (integral_mono_measure hm (Eventually.of_forall fun _ => abs_nonneg _)
+    (hi.smul_measure (by finiteness))).trans ?_
+  rw [integral_smul_measure,ENNReal.toReal_natCast,smul_eq_mul]
+  apply mul_le_mul_of_nonneg_left _ (by positivity)
+  unfold error
+  rw [← integral_add hj hl]
+  apply integral_mono hi (hj.add hl)
+  intro y
+  change |k y - h' y| ≤ |h y - k y| + |h y - h' y|
+  rw [abs_sub_comm (h y) (k y)]
+  exact abs_sub_le _ _ _
+
+/-- The orbit error has no dependence on the starting point of the intervals.
+The coefficient D is the domination constant of the projected measure. -/
+theorem orbit_error [IsProbabilityMeasure μ] (T : Weighted.HostKra.Action μ) (x : X) (l u : ℕ → ℕ)
+    (hgen : ∀ f : X → ℝ, Continuous f → Tendsto (fun N =>
+      (∑ n ∈ Ioc (l N) (u N), f (T.op n x)) / ((Ioc (l N) (u N)).card : ℝ))
+        atTop (𝓝 (∫ y, f y ∂μ)))
+    (S : Z → Z) (hs : Continuous S) (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    (π : X → Z) (hπ : Continuous π) (ho : ∀ n : ℕ, π (T.op n x) = S^[a*n] z)
+    (D : ℕ) (hm : μ.map π ≤ (D:ℝ≥0∞) • ν)
+    {G : (Fin (r+1) → Z) → ℝ} {g : Fin r → Z → ℝ} {h k h' : Z → ℝ}
+    (hG : UnitFun G) (hg : ∀ i, UnitFun (g i))
+    (hh : UnitFun h) (hk : UnitFun k) (hh' : UnitFun h')
+    (hkc : Continuous k) (hhc : Continuous h') {ε : ℝ} (he : 0 < ε) :
+    ∀ᶠ N in atTop,
+      |avg (l N) (u N) (before S a c z ξ G k g) - avg (l N) (u N) (before S a c z ξ G h' g)| ≤
+        (D:ℝ) * (error ν h k + error ν h h') + ε := by
+  let f (y : X) := |k (π y) - h' (π y)|
+  have hf : Continuous f := ((hkc.comp hπ).sub (hhc.comp hπ)).abs
+  have hlim := hgen f hf
+  have hb : (∫ y, f y ∂μ) < (D:ℝ) * (error ν h k + error ν h h') + ε :=
+    (orbit_integral π hπ D hm hh hk hh').trans_lt (lt_add_of_pos_right _ he)
+  filter_upwards [hlim.eventually_lt_const hb] with N hN
+  refine le_trans ?_ hN.le
+  unfold avg
+  rw [div_sub_div_same, ← sum_sub_distrib, abs_div, abs_of_nonneg (by positivity : (0:ℝ) ≤
+    (Ioc (l N) (u N)).card)]
+  apply div_le_div_of_nonneg_right _ (by positivity)
+  refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum ?_)
+  intro n _
+  unfold f
+  rw [ho n]
+  exact orbit_factor S hs a c z hG hg hk hh' n
+
+end
+end BLMS.Approx
+
+
+/-! # The estimate at the distinguished point -/
+namespace BLMS.Approx
+open Filter Finset MeasureTheory Topology Weighted.HostKra
+open scoped Classical ENNReal
+noncomputable section
+
+variable {X Z : Type} [MeasurableSpace X] [TopologicalSpace X] [BorelSpace X]
+    [MeasurableSpace Z] [TopologicalSpace Z] [BorelSpace Z]
+    [CompactSpace Z] [TopologicalSpace.MetrizableSpace Z]
+    {μ : Measure X} [IsProbabilityMeasure μ] {ν : Measure Z} [IsProbabilityMeasure ν]
+    {r : ℕ} {ξ : Measure (Fin (r+1) → Z)} [IsProbabilityMeasure ξ]
+    {C : Fin (r+1) → ℕ} {S : Z → Z}
+
+def residual {p : X → Z} (hp : Measurable p) {f : X → ℝ} {h : Z → ℝ}
+    (hf : UnitFun f) (hh : UnitFun h) : Obs X :=
+  ⟨fun x => f x - h (p x),hf.meas.sub (hh.meas.comp hp),fun x => by
+    obtain ⟨a,b⟩ := hf.bound x
+    obtain ⟨c,d⟩ := hh.bound (p x)
+    rw [abs_le]
+    constructor <;> linarith⟩
+
+theorem small_residual (T : Action μ) {p : X → Z} (hp : Continuous p)
+    (hS : MeasurePreserving S ν ν) (D : ℕ) (hd : μ.map p ≤ (D:ℝ≥0∞) • ν)
+    {f : X → ℝ} {h : Z → ℝ} (hf : UnitFun f) (hh : UnitFun h)
+    (k : ℕ) (hk : 0 < k) (hz : seminorm T k (residual hp.measurable hf hh) = 0)
+    {ε : ℝ} (he : 0 < ε) :
+    ∃ (g : Z → ℝ) (hg : UnitFun g), Continuous g ∧ error ν h g ≤ ε ∧
+      seminorm T k (residual hp.measurable hf hg) ≤ ε := by
+  have hex (n : ℕ) := continuous_approx (μ := ν) hh
+    (by positivity : 0 < 1/((n:ℝ)+1))
+  choose g hgc hg hge using hex
+  let R (n : ℕ) := residual hp.measurable hf (hg n)
+  let F := residual hp.measurable hf hh
+  have ht : Tendsto (fun n => error ν h (g n)) atTop (𝓝 0) :=
+    squeeze_zero (fun _ => error_nonneg _ _ _) hge tendsto_one_div_add_atTop_nhds_zero_nat
+  have hdiff : Tendsto (fun n => ∫ y, |F y - R n y| ∂μ) atTop (𝓝 0) := by
+    have ht' := ht.const_mul (D:ℝ)
+    rw [mul_zero] at ht'
+    refine squeeze_zero (fun n => integral_nonneg (fun y => abs_nonneg _)) (fun n => ?_) ht'
+    refine le_trans ?_ (controlled hS hp.measurable hd hh (hg n) 0)
+    apply le_of_eq
+    apply integral_congr_ae
+    refine .of_forall fun y => ?_
+    change |f y - h (p y) - (f y - g n (p y))| = |h (p y) - g n (p y)|
+    rw [show f y - h (p y) - (f y - g n (p y)) = g n (p y) - h (p y) by ring,
+      abs_sub_comm]
+  have hlim := seminorm_limit T R k hk hz hdiff
+  obtain ⟨n,h₁,h₂⟩ := ((ht.eventually (gt_mem_nhds he)).and
+    (hlim.eventually (gt_mem_nhds he))).exists
+  exact ⟨g n,hg n,hgc n,h₁.le,h₂.le⟩
+
+/-- The original orbit is tested only on continuous functions.
+The condition on the measurable residual is on the source measure. -/
+theorem anchor_of_zero (T : Action μ) (ht : ∀ n : ℕ, Continuous (T.op n))
+    (U : Action ν) (hU : ∀ (n : ℕ) (y : Z), U.op n y = S^[n] y)
+    (hS : MeasurePreserving S ν ν) (hs : Continuous S)
+    (hm : Marginals ξ ν C) (x : X) (l u : ℕ → ℕ)
+    (hlen : Tendsto (fun N => u N - l N) atTop atTop)
+    (hgen : ∀ d : X → ℝ, Continuous d → Tendsto (fun N =>
+      (∑ n ∈ Ioc (l N) (u N), d (T.op n x)) / ((Ioc (l N) (u N)).card : ℝ))
+        atTop (𝓝 (∫ y, d y ∂μ)))
+    (a : ℕ) (c : Fin r → ℕ) (z : Z)
+    (p : X → Z) (hp : Continuous p) (ho : ∀ n : ℕ, p (T.op n x) = S^[a*n] z)
+    (hd : μ.map p ≤ (C 0:ℝ≥0∞) • ν) {f : X → ℝ} {h : Z → ℝ}
+    (hf : UnitFun f) (hfc : Continuous f) (hh : UnitFun h)
+    (hz : seminorm T (r+1) (residual hp.measurable hf hh) = 0) :
+    Anchor ν ξ C S a c z (fun n : ℕ => f (T.op n x)) h l u := by
+  intro G h' g _ hhc _ hG hh' hg ε he
+  let δ := ε / (6 * (C 0:ℝ) + 1)
+  have hd' : 0 < δ := by unfold δ; positivity
+  have heq : δ * (6 * (C 0:ℝ) + 1) = ε := div_mul_cancel₀ _ (by positivity)
+  obtain ⟨k,hk,hkc,hke,hkn⟩ := small_residual T hp hS (C 0) hd hf hh
+    (r+1) (Nat.succ_pos r) hz hd'
+  let R := residual hp.measurable hf hk
+  have hrc : Continuous R.val := hfc.sub (hkc.comp hp)
+  let b (n : ℕ) := f (T.op n x)
+  let b' (n : ℕ) := k (S^[a*n] z)
+  have eb : (fun n : ℕ => b n - b' n) = (fun n : ℕ => R (T.op n x)) := by
+    funext n
+    change f (T.op n x) - k (S^[a*n] z) = f (T.op n x) - k (p (T.op n x))
+    rw [ho]
+  have hc := cube_generic_of_continuous T ht l u x hgen (univ : Finset (Fin r)).card R hrc
+  have he₁ := anchor_bound_Ioc T U l u hlen univ (fun i => (c i:ℤ)) R
+    (fun i => obs (g i) (hg i)) (fun n : ℕ => R (T.op n x)) (fun _ => R.bound _) hc δ hd'
+  have he₂ := orbit_error (ξ:=ξ) T x l u hgen S hs a c z p hp ho (C 0) hd
+    hG hg hh hk hh' hkc hhc hd'
+  filter_upwards [he₁,he₂] with N hn hn'
+  have hN := anchor_bound_natMean hS hm c b b' hG hg l u N U hU
+  rw [eb] at hN
+  have h0 : 0 ≤ (C 0:ℝ) := Nat.cast_nonneg _
+  have hsum := hN.trans (mul_le_mul_of_nonneg_left hn h0)
+  simp only [card_univ,Fintype.card_fin] at hsum
+  refine (abs_sub_le _ (avg (l N) (u N) (before S a c z ξ G k g)) _).trans
+    ((add_le_add hsum hn').trans ?_)
+  change _ * (4 * seminorm T (r+1) (residual hp.measurable hf hk) + δ) + _ ≤ _
+  linarith only [heq,mul_le_mul_of_nonneg_left hkn h0,mul_le_mul_of_nonneg_left hke h0]
+
+end
+end BLMS.Approx
+
+namespace BLMS.Joining
+open MeasureTheory Endpoint Weighted.HostKra
+
+/-- The two-sided symbolic shift defines a measure-preserving action of
+the integers extending the forward iterates. -/
+theorem action_exists (μ : ProbabilityMeasure Symbolic)
+    (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ) :
+    ∃ T : Action (μ : Measure Symbolic), ∀ (n : ℕ) (x : Symbolic),
+      T.op n x = symbolicShift^[n] x := by
+  let op (m : ℤ) := (symbolicShift ^ m).toMeasurableEquiv
+  have hnat (n : ℕ) (x : Symbolic) : op n x = symbolicShift^[n] x := by
+    change (symbolicShift ^ (n : ℤ)) x = _
+    rw [zpow_natCast]
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [pow_succ',Homeomorph.mul_apply,ih,Function.iterate_succ_apply']
+  have hpres (m : ℤ) : MeasurePreserving (op m) (μ : Measure Symbolic) μ := by
+    have hpos (n : ℕ) : MeasurePreserving (op n) (μ : Measure Symbolic) μ := by
+      rw [show ⇑(op n) = symbolicShift^[n] from funext (hnat n)]
+      exact hp.iterate n
+    obtain ⟨n,rfl | rfl⟩ := Int.eq_nat_or_neg m
+    · exact hpos n
+    · have heq : op (-(n:ℤ)) = (op n).symm := by
+        unfold op
+        rw [zpow_neg]
+        rfl
+      rw [heq]
+      exact MeasurePreserving.symm _ (hpos n)
+  refine ⟨⟨op,hpres,?_,?_⟩,hnat⟩
+  · intro x
+    change (symbolicShift ^ (0:ℤ)) x = x
+    rw [zpow_zero]
+    rfl
+  · intro m n x
+    change (symbolicShift ^ (m+n)) x = (symbolicShift ^ m) ((symbolicShift ^ n) x)
+    rw [zpow_add,Homeomorph.mul_apply]
+
+end BLMS.Joining
+
+namespace BLMS.Joining
+open MeasureTheory Endpoint
+open scoped Classical ENNReal
+noncomputable section
+
+/-- The restriction of the anchor to F is dominated by a times the
+reference law. Its Radon–Nikodym derivative therefore lies in L². -/
+theorem density_anchor {J : ProbabilityMeasure Space} {μ : ProbabilityMeasure Symbolic}
+    (hm : Marginals J μ) {a : ℕ} (ha : 0 < a) (S : Finset ℕ) (U : ℕ → Set Symbolic)
+    (F : Set Symbolic) :
+    ∃ w : Symbolic → ℝ, MemLp w 2 (μ : Measure Symbolic) ∧
+      ∀ D : Set Symbolic, MeasurableSet D →
+        (anchor J a S U).real (F ∩ D) =
+          ∫ x, w x * D.indicator (fun _ => (1:ℝ)) x ∂(μ : Measure Symbolic) := by
+  let ν := (anchor J a S U).restrict F
+  let ρ := (a : ℝ≥0∞) • (μ : Measure Symbolic)
+  have hν : ν ≤ ρ := by
+    calc
+      _ ≤ anchor J a S U := Measure.restrict_le_self
+      _ ≤ (J : Measure Space).map (fun y => y a) :=
+        Measure.map_mono Measure.restrict_le_self (measurable_pi_apply a)
+      _ = (a : ℝ≥0∞) • (μ : Measure Symbolic).restrict (clock a) := hm a ha
+      _ ≤ ρ := by
+        rw [← Measure.restrict_smul]
+        exact Measure.restrict_le_self
+  have : IsFiniteMeasure ρ := by
+    refine ⟨?_⟩
+    simp [ρ]
+  let w (x : Symbolic) := (a : ℝ) * (ν.rnDeriv ρ x).toReal
+  have hbound : ν.rnDeriv ρ ≤ᵐ[(μ : Measure Symbolic)] 1 := by
+    have h := Measure.rnDeriv_le_one_of_le hν
+    rw [Filter.EventuallyLE,ae_iff] at h ⊢
+    unfold ρ at h
+    rw [smul_apply,smul_eq_mul] at h
+    exact (mul_eq_zero.mp h).resolve_left (by positivity)
+  refine ⟨w,memLp_of_bounded (a:=0) (b:=(a:ℝ)) ?_ ?_ 2,?_⟩
+  · filter_upwards [hbound] with x hx
+    change ν.rnDeriv ρ x ≤ 1 at hx
+    refine ⟨by unfold w; positivity,?_⟩
+    exact mul_le_of_le_one_right (by positivity)
+      ((ENNReal.toReal_mono ENNReal.one_ne_top hx).trans_eq ENNReal.toReal_one)
+  · exact (measurable_const.mul (ν.measurable_rnDeriv ρ).ennreal_toReal).aestronglyMeasurable
+  intro D hD
+  have he : (fun x => w x * D.indicator (fun _ => (1:ℝ)) x) = D.indicator w := by
+    ext x
+    by_cases hx : x ∈ D <;> simp [hx]
+  rw [he, integral_indicator hD]
+  have hmass : ν.real D = (anchor J a S U).real (F ∩ D) := by
+    simp only [measureReal_def,ν,Measure.restrict_apply hD,Set.inter_comm D F]
+  rw [← hmass,← Measure.setIntegral_toReal_rnDeriv (Measure.absolutelyContinuous_of_le hν) D]
+  unfold ρ w
+  rw [Measure.restrict_smul,integral_smul_measure,ENNReal.toReal_natCast,smul_eq_mul,
+    integral_const_mul]
+
+end
+end BLMS.Joining
+
+
+/-!
+# Replacing the translated tests in the first average
+-/
+namespace BLMS.Joining
+open Filter Finset MeasureTheory Topology Endpoint Weighted.HostKra
+open scoped Classical
+noncomputable section
+
+def observation (E : Set Symbolic) (hE : IsClopen E) : Obs Symbolic :=
+  ⟨E.indicator (fun _ => (1:ℝ)), measurable_const.indicator hE.isClosed.measurableSet,
+    fun x => by simp only [Set.indicator]; split <;> simp⟩
+
+def visiting (A : Set ℕ) (a : ℕ) (F : Set Symbolic) (n : ℕ) : ℝ :=
+  if symbolicShift^[a*n] (symbolicOrbit A 0) ∈ F then 1 else 0
+
+private lemma shifted_measurable (a : ℕ) (S : Finset ℕ) (U : ℕ → Set Symbolic)
+    (hU : ∀ v, IsClopen (U v)) (n : ℕ) :
+    MeasurableSet (shifted a S U n) := by
+  rw [shifted,Set.ofPred_forall]
+  apply MeasurableSet.iInter
+  intro v
+  by_cases hv : v ∈ S
+  · simp only [hv,true_implies]
+    exact (hU v).isClosed.measurableSet.preimage (symbolicShift.continuous.iterate _).measurable
+  · simp [hv]
+
+private lemma indicator_shifted (a : ℕ) (S : Finset ℕ) (U : ℕ → Set Symbolic)
+    (hU : ∀ v, IsClopen (U v)) (n : ℕ) (z : Symbolic) :
+    (shifted a S U n).indicator (fun _ => (1:ℝ)) z =
+    ∏ v ∈ S, observation (U v) (hU v) (symbolicShift^[(v-a)*n] z) := by
+  by_cases hz : z ∈ shifted a S U n
+  · rw [Set.indicator_of_mem hz]
+    exact (prod_eq_one fun v hv => Set.indicator_of_mem (hz v hv) (fun _ => (1:ℝ))).symm
+  · rw [Set.indicator_of_notMem hz]
+    change ¬ ∀ v ∈ S, symbolicShift^[(v-a)*n] z ∈ U v at hz
+    push Not at hz
+    obtain ⟨v,hv,hout⟩ := hz
+    exact (prod_eq_zero hv (Set.indicator_of_notMem hout (fun _ => (1:ℝ)))).symm
+
+/-- Replace the translated indicators in the observed average by
+functions whose differences have zero seminorm. -/
+theorem replace_observed (A : Set ℕ) {J : ProbabilityMeasure Space}
+    {μ : ProbabilityMeasure Symbolic} (hm : Marginals J μ)
+    (hp : MeasurePreserving symbolicShift (μ : Measure Symbolic) μ)
+    (a : ℕ) (ha : 0 < a) (S : Finset ℕ) (hS : ∀ v ∈ S, a < v)
+    (U : ℕ → Set Symbolic) (hU : ∀ v, IsClopen (U v))
+    (F : Set Symbolic) (l r : ℕ → ℕ)
+    (hlen : Tendsto (fun N => r N - l N) atTop atTop) :
+    ∃ (T : Action (μ : Measure Symbolic)) (w : Symbolic → ℝ),
+      (∀ (n : ℕ) (x : Symbolic), T.op n x = symbolicShift^[n] x) ∧
+      MemLp w 2 (μ : Measure Symbolic) ∧
+      (∀ D : Set Symbolic, MeasurableSet D → (anchor J a S U).real (F ∩ D) =
+        ∫ x, w x * D.indicator (fun _ => (1:ℝ)) x ∂(μ : Measure Symbolic)) ∧
+      ∀ g : ℕ → Obs Symbolic,
+        (∀ i ∈ S, seminorm T (S.card+1)
+          (halfDiff (observation (U i) (hU i)) (g i)) = 0) →
+        Tendsto (fun N => observed A J a S U F l r N -
+          testedMean T l r S (fun i => ((i-a:ℕ):ℤ)) g (visiting A a F) w N)
+          atTop (𝓝 0) := by
+  obtain ⟨T,hT⟩ := action_exists μ hp
+  obtain ⟨w,hw,hint⟩ := density_anchor hm ha S U F
+  refine ⟨T,w,hT,hw,hint,?_⟩
+  intro g hz
+  let c := fun i : ℕ => ((i-a:ℕ):ℤ)
+  let f := fun i => observation (U i) (hU i)
+  have hc (i) (hi : i ∈ S) : c i ≠ 0 := by
+    have := hS _ hi
+    unfold c
+    omega
+  have hinj : Set.InjOn c S := by
+    intro i hi j hj he
+    have h1 := hS i hi
+    have h2 := hS j hj
+    unfold c at he
+    omega
+  have hb (n : ℕ) : |visiting A a F n| ≤ 1 := by unfold visiting; split <;> simp
+  have h := weighted_replace_test T l r hlen S c hc hinj f g (visiting A a F) hb hz w hw
+  have eq (N : ℕ) : observed A J a S U F l r N =
+      testedMean T l r S c f (visiting A a F) w N := by
+    unfold observed Realisation.mean testedMean
+    congr 1
+    refine sum_congr rfl fun n _ => ?_
+    rw [hint _ (shifted_measurable a S U hU n)]
+    have he (i : ℕ) (z : Symbolic) :
+        T.op (c i * n) z = symbolicShift^[(i-a)*n] z := by
+      rw [← hT, Nat.cast_mul]
+    simp only [indicator_shifted a S U hU,he,visiting,f]
+    split <;> simp
+  simp_rw [eq]
+  exact h
+
+end
+end BLMS.Joining
+
+
+/-!
+# From a measurable factor to a product correlation
+
+The anchor estimate, the factor identities and the orbit hypotheses
+remain explicit. The proof below deduces the required comparison from
+them without assuming a recurrence bound.
+-/
+namespace BLMS.Approx
+open Filter Finset MeasureTheory Topology
+open scoped Classical
+noncomputable section
+
+variable {Z : Type} [MeasurableSpace Z] [TopologicalSpace Z] [BorelSpace Z]
+    [CompactSpace Z] [SecondCountableTopology Z] [TopologicalSpace.MetrizableSpace Z]
+    {r : ℕ} {ν : Measure Z} [IsFiniteMeasure ν]
+    {ξ : Measure (Fin (r+1) → Z)} [IsProbabilityMeasure ξ]
+    {C : Fin (r+1) → ℕ} {S : Z → Z}
+    {G : (Fin (r+1) → Z) → ℝ} {h : Z → ℝ} {g : Fin r → Z → ℝ}
+
+theorem product_of_factor
+    (hS : MeasurePreserving S ν ν) (hs : Continuous S) (hi : Function.Injective S)
+    (hm : Marginals ξ ν C) (a : ℕ) (ha : 0 < a)
+    (c : Fin r → ℕ) (hc : ∀ i, 0 < c i) (z : Z)
+    (hu : ContinuousComparison.UniqueOnOrbit S a c z)
+    (hξ : ∀ f : (Fin (r+1) → Z) → ℝ, Continuous f →
+      Tendsto (fun J => (∑ j ∈ range J, f (ContinuousComparison.orbit S a c z j)) / (J:ℝ))
+        atTop (𝓝 (∫ y, f y ∂ξ)))
+    (hv : MeasurePreserving (step S (Fin.cons a (fun i => a+c i))) ξ ξ)
+    (b : ℕ → ℝ) (hb : ∀ n, b n ∈ Set.Icc (0:ℝ) 1)
+    (hh : UnitFun h) (hg : ∀ i, UnitFun (g i))
+    (he : ∀ y, G y = h (y 0) * ∏ i, g i (y i.succ))
+    (hp : 0 < ∫ y, G y ∂ξ)
+    (l u : ℕ → ℕ) (hlen : Tendsto (fun N => u N - l N) atTop atTop)
+    (ha' : Anchor ν ξ C S a c z b h l u)
+    (D : ℕ → ℝ) (hD : Tendsto (fun N => D N - avg (l N) (u N) (weighted S c ξ G b g))
+      atTop (𝓝 0)) : Joining.ProductModel l u D := by
+  let p : Fin (r+1) → Z → ℝ := Fin.cons h g
+  let v : Fin (r+1) → ℕ := Fin.cons a (fun i => a+c i)
+  let w : Fin (r+1) → ℕ := Fin.cons a c
+  have hp' : ∀ i, UnitFun (p i) := by
+    intro i
+    cases i using Fin.cases with
+    | zero => simpa [p] using hh
+    | succ i => simpa [p] using hg i
+  have ep (y : Fin (r+1) → Z) : (∏ i, p i (y i)) = G y := by
+    rw [Fin.prod_univ_succ,he]
+    simp [p]
+  have hG : UnitFun G := by
+    rw [show G = fun y => ∏ i, p i (y i) from funext (fun y => (ep y).symm)]
+    exact UnitFun.prod univ (u := fun i (y : Fin (r+1) → Z) => p i (y i)) (fun i =>
+      (hp' i).comp (q := fun y : Fin (r+1) → Z => y i) (measurable_pi_apply i))
+  have ht := comparison_of_continuous hS hm a c z b hb hG hh hg l u ha'
+    (fun G' h' g' hG' hh' hg' =>
+      ContinuousComparison.continuous_comparison hs hi a c z hu ξ hξ G' h' g' hG' hh' hg' l u hlen)
+  refine ⟨Z,_,r+1,S,w,v,ξ,p,hs.measurable,?_,?_,inferInstance,hv,fun i => (hp' i).meas,
+    fun i x => ((hp' i).bound x).1, fun i x => ((hp' i).bound x).2,?_,?_⟩
+  · intro i
+    cases i using Fin.cases with
+    | zero => simpa [w] using ha
+    | succ i => simpa [w] using hc i
+  · intro i
+    cases i using Fin.cases with
+    | zero => simpa [v] using ha
+    | succ i => simp [v, Nat.add_pos_left ha]
+  · simp_rw [ep]
+    exact hp
+  have eq (n : ℕ) :
+      (∫ y, (∏ i, p i (y i)) * (∏ i, p i ((step S w)^[n] y i)) ∂ξ) =
+        after S a c ξ G h g n := by
+    unfold after
+    apply integral_congr_ae
+    refine .of_forall fun y => ?_
+    dsimp only
+    rw [ep y,Fin.prod_univ_succ]
+    simp only [step_iterate,p,w,Fin.cons_zero,Fin.cons_succ,mul_assoc]
+  simp_rw [eq]
+  simpa only [avg,sub_add_sub_cancel,add_zero] using hD.add ht
+
+end
+end BLMS.Approx
+
+namespace BLMS.Approx
+open Filter Finset MeasureTheory Topology Weighted.HostKra
+open scoped Classical ENNReal
+noncomputable section
+
+variable {Z : Type} [MeasurableSpace Z] [TopologicalSpace Z] [BorelSpace Z]
+    [CompactSpace Z] [SecondCountableTopology Z] [TopologicalSpace.MetrizableSpace Z]
+    {r : ℕ} {ν : Measure Z} [IsProbabilityMeasure ν]
+    {ξ : Measure (Fin (r+1) → Z)} [IsProbabilityMeasure ξ]
+    {C : Fin (r+1) → ℕ} {S : Z → Z}
+    {G : (Fin (r+1) → Z) → ℝ} {h : Z → ℝ} {g : Fin r → Z → ℝ}
+
+theorem product_of_generic_factor
+    (hS : MeasurePreserving S ν ν) (hs : Continuous S) (hi : Function.Injective S)
+    (hm : Marginals ξ ν C) (a : ℕ) (ha : 0 < a)
+    (c : Fin r → ℕ) (hc : ∀ i, 0 < c i) (z : Z)
+    (hu : ContinuousComparison.UniqueOnOrbit S a c z)
+    (hξ : ∀ f : (Fin (r+1) → Z) → ℝ, Continuous f →
+      Tendsto (fun J => (∑ j ∈ range J, f (ContinuousComparison.orbit S a c z j)) / (J:ℝ))
+        atTop (𝓝 (∫ y, f y ∂ξ)))
+    (hv : MeasurePreserving (step S (Fin.cons a (fun i => a+c i))) ξ ξ)
+    (hh : UnitFun h) (hg : ∀ i, UnitFun (g i))
+    (he : ∀ y, G y = h (y 0) * ∏ i, g i (y i.succ))
+    (hp : 0 < ∫ y, G y ∂ξ)
+    (l u : ℕ → ℕ) (hlen : Tendsto (fun N => u N - l N) atTop atTop)
+    {X : Type} [MeasurableSpace X] [TopologicalSpace X] [BorelSpace X]
+    {μ : Measure X} [IsProbabilityMeasure μ]
+    (T : Action μ) (ht : ∀ n : ℕ, Continuous (T.op n))
+    (U : Action ν) (hU : ∀ (n : ℕ) (y : Z), U.op n y = S^[n] y)
+    (x : X) (hgen : ∀ d : X → ℝ, Continuous d → Tendsto (fun N =>
+      (∑ n ∈ Ioc (l N) (u N), d (T.op n x)) / ((Ioc (l N) (u N)).card : ℝ))
+        atTop (𝓝 (∫ y, d y ∂μ)))
+    (p : X → Z) (hp' : Continuous p) (ho : ∀ n : ℕ, p (T.op n x) = S^[a*n] z)
+    (hd : μ.map p ≤ (C 0:ℝ≥0∞) • ν) {f : X → ℝ}
+    (hf : UnitFun f) (hfc : Continuous f)
+    (hz : seminorm T (r+1) (residual hp'.measurable hf hh) = 0)
+    (D : ℕ → ℝ) (hD : Tendsto (fun N => D N - avg (l N) (u N) (weighted S c ξ G (fun n : ℕ => f (T.op n x)) g))
+      atTop (𝓝 0)) : Joining.ProductModel l u D := by
+  have ha' := anchor_of_zero T ht U hU hS hs hm x l u hlen hgen a c z p hp' ho hd hf hfc hh hz
+  exact product_of_factor hS hs hi hm a ha c hc z hu hξ hv _ (fun n => hf.bound (T.op n x))
+    hh hg he hp l u hlen ha' D hD
+
+end
+end BLMS.Approx
+
+
+namespace BLMS
+open Filter MeasureTheory ProbabilityTheory Topology
+open scoped Classical
+
+namespace Dependence
+
+/-! ## A two-colouring obstructing a fixed infinite B
+
+The test uses y in B larger than every member of a finite E ⊆ B. This
+choice makes the translates E + my pairwise disjoint for all m. Adapted
+from the fixed-set argument in WeightedSumsets_Complete.lean. -/
+
+private noncomputable def coin : Measure Bool :=
+  Measure.uniformOfFinset Finset.univ
+
+private instance coin_prob : IsProbabilityMeasure coin where
+  measure_univ := by
+    simp [coin, Measure.uniformOfFinset_apply, ENNReal.div_self]
+
+private noncomputable def iid : Measure (ℕ → Bool) :=
+  Measure.infinitePi (fun _ : ℕ => coin)
+
+private instance iid_prob : IsProbabilityMeasure iid := by
+  unfold iid
+  infer_instance
+
+private theorem indep_coords :
+    iIndepFun (fun i : ℕ => fun ω : ℕ → Bool => ω i) iid :=
+  iIndepFun_infinitePi (P := fun _ : ℕ => coin)
+    (X := fun _ : ℕ => id) (fun _ => measurable_id)
+
+private def row (E : Finset ℕ) (y i : ℕ) (ω : ℕ → Bool) (x : E) : Bool :=
+  ω (x.val + (1+i)*y)
+
+private theorem rowMeas (E : Finset ℕ) (y i : ℕ) : Measurable (row E y i) :=
+  Measurable.of_eval (fun _ => measurable_pi_apply _)
+
+private theorem rowLaw (E : Finset ℕ) (y i : ℕ) :
+    Measure.map (row E y i) iid = Measure.pi (fun _ : E => coin) := by
+  let v (x : E) := x.val + (1+i)*y
+  have hv : Function.Injective v :=
+    fun _ _ h => Subtype.ext (Nat.add_right_cancel h)
+  have h := (iIndepFun_iff_map_fun_eq_pi_map
+    (fun (x : E) => (measurable_pi_apply (v x)).aemeasurable)).mp (indep_coords.precomp hv)
+  simp only [iid, Measure.infinitePi_map_eval] at h
+  exact h
+
+private theorem rowIndep (E : Finset ℕ) (y : ℕ) (hy : ∀ x ∈ E, x < y)
+    (i j : ℕ) (hij : i ≠ j) : IndepFun (row E y i) (row E y j) iid := by
+  let S (n : ℕ) := E.image (fun x => x + (1+n)*y)
+  have hdis : Disjoint (S i) (S j) := by
+    rw [Finset.disjoint_left]
+    intro z hi hj
+    obtain ⟨x, hx, hxi⟩ := Finset.mem_image.mp hi
+    obtain ⟨w, hw, hwj⟩ := Finset.mem_image.mp hj
+    have hxy := hy x hx
+    have hwy := hy w hw
+    rcases lt_or_gt_of_ne hij with h | h
+    · have hh := Nat.mul_le_mul_right y (show 1+i+1 ≤ 1+j by omega)
+      rw [Nat.add_mul (1+i), one_mul] at hh
+      omega
+    · have hh := Nat.mul_le_mul_right y (show 1+j+1 ≤ 1+i by omega)
+      rw [Nat.add_mul (1+j), one_mul] at hh
+      omega
+  let back (n : ℕ) (f : (S n) → Bool) (x : E) :=
+    f ⟨x.val+(1+n)*y, Finset.mem_image_of_mem _ x.property⟩
+  have mb (n : ℕ) : Measurable (back n) :=
+    Measurable.of_eval (fun _ => measurable_pi_apply _)
+  exact (indep_coords.indepFun_finset (S i) (S j) hdis (fun _ => measurable_pi_apply _)).comp
+    (mb i) (mb j)
+
+private noncomputable def hit (E : Finset ℕ) (c : Bool) : (E → Bool) → ℝ :=
+  ({fun _ : E => c} : Set (E → Bool)).indicator 1
+
+private theorem hitMeas (E : Finset ℕ) (c : Bool) : Measurable (hit E c) :=
+  measurable_const.indicator (MeasurableSet.singleton _)
+
+private theorem hitIntegrable (E : Finset ℕ) (c : Bool) (y i : ℕ) :
+    Integrable (hit E c ∘ row E y i) iid := by
+  have hm := (rowMeas E y i) (MeasurableSet.singleton (fun _ : E => c))
+  exact (integrable_const (μ := iid) (1 : ℝ)).indicator hm
+
+private theorem hitMean (E : Finset ℕ) (c : Bool) (y i : ℕ) :
+    ∫ ω, hit E c (row E y i ω) ∂iid = (2⁻¹ : ℝ) ^ E.card := by
+  rw [← integral_map (rowMeas E y i).aemeasurable (hitMeas E c).aestronglyMeasurable,
+      rowLaw, hit, integral_indicator_one (MeasurableSet.singleton _), measureReal_def,
+      Measure.pi_singleton]
+  simp [coin, Measure.uniformOfFinset_apply_singleton]
+
+private noncomputable def trials (E : Finset ℕ) (y i : ℕ) (ω : ℕ → Bool) : ℝ :=
+  hit E false (row E y i ω) + hit E true (row E y i ω)
+
+private theorem trialsLimit (E : Finset ℕ) (y : ℕ) (hy : ∀ x ∈ E, x < y) :
+    ∀ᵐ ω ∂iid, Tendsto (fun n : ℕ => (∑ i ∈ Finset.range n, trials E y i ω) / n)
+        atTop (nhds (2 * (2⁻¹ : ℝ)^E.card)) := by
+  let f : (E → Bool) → ℝ := fun v => hit E false v + hit E true v
+  have hf : Measurable f := (hitMeas E false).add (hitMeas E true)
+  have h0 := hitIntegrable E false y 0
+  have h1 := hitIntegrable E true y 0
+  have he : (∫ ω, trials E y 0 ω ∂iid) = 2 * (2⁻¹ : ℝ)^E.card := by
+    rw [two_mul]
+    exact (integral_add h0 h1).trans (congrArg₂ (· + ·) (hitMean E false y 0) (hitMean E true y 0))
+  rw [← he]
+  apply strong_law_ae_real (trials E y) (h0.add h1)
+  · intro i j hij
+    exact (rowIndep E y hy i j hij).comp hf hf
+  · intro i
+    have hid : IdentDistrib (row E y i) (row E y 0) iid iid :=
+      ⟨(rowMeas E y i).aemeasurable, (rowMeas E y 0).aemeasurable,
+        (rowLaw E y i).trans (rowLaw E y 0).symm⟩
+    exact hid.comp hf
+
+def ForFixedSet (ω : ℕ → Bool) (B : Set ℕ) (m : ℕ) : Prop :=
+  ∃ c : Bool, ∀ x ∈ B, ∀ y ∈ B, ω (x + m * y) = c
+
+noncomputable def fixedCount (ω : ℕ → Bool) (B : Set ℕ) (N : ℕ) : ℕ :=
+  ((Finset.Icc 1 N).filter (ForFixedSet ω B)).card
+
+private theorem fixedBound (ω : ℕ → Bool) (B : Set ℕ) (E : Finset ℕ)
+    (hE : (E : Set ℕ) ⊆ B) (y : ℕ) (hy : y ∈ B) (N : ℕ) :
+    (fixedCount ω B N : ℝ) ≤ ∑ i ∈ Finset.range N, trials E y i ω := by
+  rw [fixedCount, ← Finset.sum_boole, show Finset.Icc 1 N = Finset.Ico 1 (N+1) by
+    ext m
+    simp, Finset.sum_Ico_eq_sum_range, Nat.add_sub_cancel]
+  refine Finset.sum_le_sum fun i _ => ?_
+  have hn (c : Bool) : 0 ≤ hit E c (row E y i ω) := by
+    simp [hit, Set.indicator]
+    split <;> norm_num
+  unfold trials
+  split
+  · next hm =>
+      obtain ⟨c, hc⟩ := hm
+      have hrow : row E y i ω = fun _ : E => c :=
+        funext (fun x => hc x (hE x.property) y hy)
+      have he : hit E c (row E y i ω) = 1 := by simp [hrow, hit]
+      cases c
+      · exact le_add_of_le_of_nonneg he.ge (hn true)
+      · exact le_add_of_nonneg_of_le (hn false) he.ge
+  · exact add_nonneg (hn false) (hn true)
+
+/-- One two-colouring defeats every fixed infinite B. The multiplier count
+even allows the winning colour to depend on m. -/
+theorem variable_colour :
+    ∃ χ : ℕ → Bool, ∀ B : Set ℕ, B.Infinite →
+      Tendsto (fun N : ℕ => (fixedCount χ B N : ℝ) / N) atTop (nhds 0) := by
+  have global : ∀ᵐ ω ∂iid, ∀ (E : Finset ℕ) (y : ℕ), (∀ x ∈ E, x < y) →
+      Tendsto (fun n : ℕ => (∑ i ∈ Finset.range n, trials E y i ω) / n)
+        atTop (nhds (2 * (2⁻¹ : ℝ)^E.card)) := by
+    refine ae_all_iff.mpr fun E => ae_all_iff.mpr fun y => ?_
+    by_cases hy : ∀ x ∈ E, x < y
+    · exact (trialsLimit E y hy).mono fun _ h _ => h
+    · exact Eventually.of_forall fun _ h => (hy h).elim
+  obtain ⟨χ, hχ⟩ := global.exists
+  refine ⟨χ, fun B hB => tendsto_order.mpr ⟨fun a ha =>
+    Eventually.of_forall (fun _ => ha.trans_le (by positivity)), fun ε hε => ?_⟩⟩
+  have hlim : Tendsto (fun n : ℕ => 2 * (2⁻¹ : ℝ)^n) atTop (nhds 0) := by
+    simpa using (tendsto_pow_atTop_nhds_zero_of_lt_one
+      (show (0 : ℝ) ≤ 2⁻¹ by norm_num) (by norm_num)).const_mul (2 : ℝ)
+  obtain ⟨n, hn⟩ := (hlim.eventually (gt_mem_nhds hε)).exists
+  obtain ⟨E, hE, en⟩ := hB.exists_subset_card_eq n
+  obtain ⟨y, hy, hsup⟩ := hB.exists_gt (E.sup id)
+  have hy' : ∀ x ∈ E, x < y := fun _ hx => lt_of_le_of_lt (Finset.le_sup (f := id) hx) hsup
+  have hsmall : 2 * (2⁻¹ : ℝ)^E.card < ε := by rw [en]; exact hn
+  refine ((hχ E y hy').eventually (gt_mem_nhds hsmall)).mono fun N hN => ?_
+  exact lt_of_le_of_lt (div_le_div_of_nonneg_right (fixedBound χ B E hE y hy N)
+    (Nat.cast_nonneg N)) hN
+
+end Dependence
+
+/-- The infinite set in the multiplier theorem cannot be chosen independently
+of the bound N. -/
+theorem fixed_set_obstruction :
+    ∃ χ : ℕ → Bool, ∀ B : Set ℕ, B.Infinite → (∀ x ∈ B, 0 < x) → ∀ c : Bool,
+      Tendsto (fun N : ℕ => (((Finset.Icc 1 N).filter
+        (fun m => ∀ x ∈ B, ∀ y ∈ B, χ (x+m*y) = c)).card : ℝ) / N) atTop (𝓝 0) := by
+  obtain ⟨χ,hχ⟩ := Dependence.variable_colour
+  refine ⟨χ, fun B hB _ c => ?_⟩
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hχ B hB)
+    (fun _ => by positivity) (fun N => ?_)
+  apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg _)
+  apply Nat.cast_le.mpr
+  apply Finset.card_le_card
+  intro m hm
+  obtain ⟨hm',h⟩ := Finset.mem_filter.mp hm
+  exact Finset.mem_filter.mpr ⟨hm',c,h⟩
+
+end BLMS
